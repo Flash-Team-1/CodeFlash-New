@@ -599,7 +599,6 @@ private fun VerifiedPlusCard(backend: IdeBackend, isModerator: Boolean) {
     var revokeId by rememberSaveable { mutableStateOf("") }
     var adminMessage by remember { mutableStateOf<String?>(null) }
     var adminBusy by remember { mutableStateOf(false) }
-    var premiumProfile by remember { mutableStateOf<dev.ide.ui.backend.UiVerifiedPlusProfile?>(null) }
     var studioTheme by rememberSaveable { mutableStateOf("default") }
     var studioSlug by rememberSaveable { mutableStateOf("") }
     var studioBio by rememberSaveable { mutableStateOf("") }
@@ -629,7 +628,6 @@ private fun VerifiedPlusCard(backend: IdeBackend, isModerator: Boolean) {
     LaunchedEffect(backend, hasPremiumProfile) {
         if (hasPremiumProfile) {
             val profile = runCatching { backend.store.myVerifiedPlusProfile() }.getOrNull()
-            premiumProfile = profile
             if (profile != null) {
                 studioTheme = profile.themeKey
                 studioSlug = profile.portfolioSlug.orEmpty()
@@ -701,7 +699,7 @@ private fun VerifiedPlusCard(backend: IdeBackend, isModerator: Boolean) {
                     }
                     if (hasPremiumProfile) {
                         androidx.compose.material3.HorizontalDivider()
-                        Text("Publisher Studio · Premium Profile", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                        Text("Premium Profile", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
                         Text("خصص شكل ملفك واعرض معرض أعمالك وروابطك.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                         Text("الثيم", style = MaterialTheme.typography.titleSmall, color = c.onSurface)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -758,7 +756,7 @@ private fun VerifiedPlusCard(backend: IdeBackend, isModerator: Boolean) {
                         profileMessage?.let { Text(it, color = if (it.startsWith("تم")) c.primary else c.error,
                             style = MaterialTheme.typography.bodySmall) }
                     } else {
-                        Text("Premium Profile وPublisher Studio يحتاجان تفعيل ميزة premium_profile على حسابك.",
+                        Text("تعديل Premium Profile يحتاج تفعيل ميزة premium_profile على حسابك.",
                             style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                     }
                     if (!current.verified && status != "pending" && status != "suspended") {
