@@ -542,6 +542,9 @@ private fun YouPage(
                 Spacer(Modifier.height(12.dp))
             }
         }
+        item("verified-plus") {
+            VerifiedPlusCard(backend)
+        }
         item("verified-status") {
             VerifiedStatusCard(backend, profileVerified = profile.verified)
         }
@@ -569,6 +572,152 @@ private fun YouPage(
             Spacer(Modifier.height(32.dp))
         }
     } }
+}
+
+/**
+ * Verified+ identity review and capability overview.
+ *
+ * Verification is reviewed by the team; paid capabilities are granted independently by trusted
+ * server-side administration. This card never offers a client-side purchase or self-approval path.
+ */
+@Composable
+private fun VerifiedPlusCard(backend: IdeBackend) {
+    if (!backend.store.verifiedPlusAvailable()) return
+    val c = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var account by remember { mutableStateOf<dev.ide.ui.backend.UiVerifiedPlusAccount?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var role by rememberSaveable { mutableStateOf("developer") }
+    var evidence by rememberSaveable { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun refresh() {
+        scope.launch {
+            loading = true
+            account = runCatching { backend.store.myVerifiedPlus() }.getOrNull()
+            loading = false
+        }
+    }
+    LaunchedEffect(backend) { refresh() }
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = c.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Verified+", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+                    Text(
+                        "توثيق المطور ومميزات الناشر المتقدمة",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.onSurfaceVariant,
+                    )
+                }
+                Surface(shape = RoundedCornerShape(50), color = c.primaryContainer) {
+                    Text("PLUS", style = MaterialTheme.typography.labelSmall, color = c.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                }
+            }
+            if (loading) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else {
+                val current = account
+                if (current == null) {
+                    Text(
+                        "تعذر تحميل حالة Verified+. تأكد من اتصالك بالإنترنت ثم أعد المحاولة.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.onSurfaceVariant,
+                    )
+                    OutlinedButton(onClick = ::refresh) { Text("إعادة المحاولة") }
+                } else {
+                    val status = current.requestStatus
+                    Text(
+                        when {
+                            current.verified -> "حسابك موثق كـ " + (current.role ?: "ناشر")
+                            status == "pending" -> "طلب التوثيق قيد المراجعة"
+                            status == "rejected" -> "تم رفض آخر طلب. يمكنك إرسال طلب جديد."
+                            status == "suspended" -> "حالة التوثيق موقوفة حاليًا"
+                            else -> "حسابك لم يحصل على توثيق Verified+ بعد"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (current.verified) c.primary else c.onSurface,
+                    )
+                    if (current.entitlements.isNotEmpty()) {
+                        Text("المميزات المفعّلة", style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+                        current.entitlements.filter { it.revokedAt == null }.forEach { grant ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("✓", color = c.primary)
+                                Spacer(Modifier.size(8.dp))
+                                Text(grant.featureKey, style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
+                                Spacer(Modifier.weight(1f))
+                                Text(grant.expiresAt?.take(10) ?: "دائم", style = MaterialTheme.typography.labelSmall,
+                                    color = c.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    if (!current.verified && status != "pending" && status != "suspended") {
+                        Text("نوع الحساب المطلوب", style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("developer" to "Developer", "publisher" to "Publisher", "studio" to "Studio").forEach { (value, label) ->
+                                if (role == value) {
+                                    Button(onClick = { role = value }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                                        Text(label)
+                                    }
+                                } else {
+                                    OutlinedButton(onClick = { role = value }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                                        Text(label)
+                                    }
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = evidence,
+                            onValueChange = { evidence = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("روابط أعمالك وأدلة الهوية") },
+                            placeholder = { Text("ضع كل رابط في سطر منفصل") },
+                            minLines = 2,
+                            maxLines = 5,
+                            enabled = !sending,
+                        )
+                        Text("حتى 10 روابط، كل رابط في سطر منفصل.", style = MaterialTheme.typography.labelSmall,
+                            color = c.onSurfaceVariant)
+                        Button(
+                            enabled = !sending && evidence.isNotBlank(),
+                            onClick = {
+                                val links = evidence.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                                sending = true
+                                error = null
+                                message = null
+                                scope.launch {
+                                    val failure = backend.store.requestVerifiedPlusVerification(role, links)
+                                    sending = false
+                                    if (failure == null) {
+                                        message = "تم إرسال طلبك للمراجعة بنجاح."
+                                        refresh()
+                                    } else error = failure
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(if (sending) "جارٍ الإرسال..." else "إرسال طلب التوثيق")
+                        }
+                    }
+                }
+            }
+            message?.let { Text(it, color = c.primary, style = MaterialTheme.typography.bodySmall) }
+            error?.let { Text(it, color = c.error, style = MaterialTheme.typography.bodySmall) }
+            Text(
+                "التوثيق لا يمنح كل المميزات تلقائيًا؛ يتم تفعيل كل ميزة حسب صلاحيات الحساب من الخادم.",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 /**
