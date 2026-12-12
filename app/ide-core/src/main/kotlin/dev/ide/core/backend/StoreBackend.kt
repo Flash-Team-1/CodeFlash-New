@@ -651,6 +651,43 @@ internal class StoreBackend(
             }
         }
 
+    override suspend fun myVerifiedPlusProfile(): dev.ide.ui.backend.UiVerifiedPlusProfile? =
+        withContext(storeIo) {
+            when (val result = verifiedPlusService.myPremiumProfile()) {
+                is dev.ide.store.StoreResult.Ok -> result.value.let { profile ->
+                    dev.ide.ui.backend.UiVerifiedPlusProfile(
+                        bannerUrl = profile.bannerUrl,
+                        themeKey = profile.themeKey,
+                        portfolioSlug = profile.portfolioSlug,
+                        portfolioVisible = profile.portfolioVisible,
+                        bio = profile.bio,
+                        skills = profile.skills,
+                        externalLinks = profile.externalLinks,
+                    )
+                }
+                is dev.ide.store.StoreResult.Unavailable -> null
+                is dev.ide.store.StoreResult.Failed -> null
+            }
+        }
+
+    override suspend fun saveVerifiedPlusProfile(profile: dev.ide.ui.backend.UiVerifiedPlusProfile): String? =
+        withContext(storeIo) {
+            val model = dev.ide.store.PublisherPremiumProfile(
+                bannerUrl = profile.bannerUrl,
+                themeKey = profile.themeKey,
+                portfolioSlug = profile.portfolioSlug,
+                portfolioVisible = profile.portfolioVisible,
+                bio = profile.bio,
+                skills = profile.skills,
+                externalLinks = profile.externalLinks,
+            )
+            when (val result = verifiedPlusService.savePremiumProfile(model)) {
+                is dev.ide.store.StoreResult.Ok -> null
+                is dev.ide.store.StoreResult.Unavailable -> result.reason
+                is dev.ide.store.StoreResult.Failed -> result.message
+            }
+        }
+
     override suspend fun adminVerifiedPlusRequests(): List<dev.ide.ui.backend.UiVerificationReviewRequest> =
         withContext(storeIo) {
             when (val result = verifiedPlusService.adminRequests()) {
