@@ -8,11 +8,15 @@ The branch now contains an initial authenticated transport and a database-harden
 
 - `SupabaseVerifiedPlusService` reads the signed-in account's latest verification request and its own entitlement rows through PostgREST using the user's access token.
 - Verification requests can be submitted with a bounded evidence list. RLS determines the caller identity and prevents a client from approving itself.
+- The service is registered by the Android and desktop hosts, injected into `StoreBackend`, and exposed through the UI's `StoreService` contract.
+- The You/account screen now shows Verified+ state, pending/approved/rejected status, active entitlement keys, and a role/evidence request form.
+- Moderator controls are exposed through the existing moderator identity: pending review queue, approve/reject actions, entitlement grant and revoke. The privileged operations call database RPCs that re-check `store_is_admin()` server-side.
 - `002_verified_plus_hardening.sql` tightens entitlement lookup to the caller's own account, adds one-pending-request protection, grants the required PostgREST table privileges, and enforces entitlements on premium profile and collection-item writes.
+- `003_verified_plus_admin.sql` adds moderator-only review/grant/revoke RPCs and a moderator-only read policy for the review queue.
 - Analytics deliberately returns `Unavailable` until a trustworthy event/aggregate pipeline exists. It does not report fabricated zeroes.
-- The service is not yet wired into the app's `StoreService` / publisher screens. Admin review and entitlement grant/revoke also still require trusted server-side operations.
+- Publisher Studio's remaining feature surfaces (profile themes, featured items, announcements, teams, API keys, GitHub sync, collections, exclusive posts, ownership claims) still need their dedicated CRUD services and UI. The foundation tables and entitlement gates are not those features being fully shipped.
 
-Apply migrations `001` then `002` to a staging Supabase project only after comparing the table names and grants with the live project. Neither migration has been applied or validated against the live database as part of this branch work. A client-side service key must never be used.
+Apply migrations `001`, `002`, then `003` to a staging Supabase project only after comparing the table names, existing `store_is_admin()` function, and grants with the live project. Neither migration has been applied or validated against the live database as part of this branch work. A client-side service key must never be used.
 
 ## Goal
 
