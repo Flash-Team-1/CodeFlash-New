@@ -1,0 +1,209 @@
+package dev.ide.store
+
+/**
+ * Server-authoritative verification and premium capability contracts.
+ *
+ * Verification proves identity/role; entitlements grant individual product capabilities.
+ * A verified account is not automatically entitled to every premium feature, and a client
+ * must never treat these DTOs as authorization for a write without a server-side check.
+ */
+enum class VerifiedPlusRole(val wire: String) {
+    DEVELOPER("developer"),
+    PUBLISHER("publisher"),
+    STUDIO("studio"),
+}
+
+enum class VerificationRequestStatus(val wire: String) {
+    PENDING("pending"),
+    APPROVED("approved"),
+    REJECTED("rejected"),
+    SUSPENDED("suspended"),
+}
+
+enum class VerifiedPlusFeature(val key: String) {
+    PREMIUM_PROFILE("premium_profile"),
+    ADVANCED_ANALYTICS("advanced_analytics"),
+    FEATURED_CONTENT("featured_content"),
+    PROFILE_THEMES("profile_themes"),
+    PUBLISHER_STUDIO("publisher_studio"),
+    RELEASE_MANAGER("release_manager"),
+    DOWNLOAD_INSIGHTS("download_insights"),
+    PUBLISHER_ANNOUNCEMENTS("publisher_announcements"),
+    TEAM_MANAGEMENT("team_management"),
+    EXCLUSIVE_POSTS("exclusive_posts"),
+    PRIORITY_MESSAGES("priority_messages"),
+    CREATOR_SPOTLIGHT("creator_spotlight"),
+    DEVELOPER_PORTFOLIO("developer_portfolio"),
+    DEVELOPER_API("developer_api"),
+    GITHUB_SYNC("github_sync"),
+    EARLY_ACCESS("early_access"),
+    PRIORITY_SUPPORT("priority_support"),
+    VERIFIED_COLLECTIONS("verified_collections"),
+    OWNERSHIP_PROTECTION("ownership_protection"),
+}
+
+/** An entitlement grant returned by a trusted backend. */
+data class PublisherEntitlement(
+    val id: String,
+    val featureKey: String,
+    val grantSource: String,
+    val startsAt: String,
+    val expiresAt: String? = null,
+    val revokedAt: String? = null,
+) {
+    val revoked: Boolean
+        get() = revokedAt != null
+}
+
+/** The signed-in publisher's premium profile configuration. */
+data class PublisherPremiumProfile(
+    val bannerUrl: String? = null,
+    val themeKey: String = "default",
+    val portfolioSlug: String? = null,
+    val portfolioVisible: Boolean = false,
+    val bio: String? = null,
+    val skills: List<String> = emptyList(),
+    val externalLinks: List<String> = emptyList(),
+)
+
+/** The signed-in user's verification state. */
+data class VerifiedPlusAccount(
+    val verified: Boolean,
+    val role: VerifiedPlusRole? = null,
+    val requestStatus: VerificationRequestStatus? = null,
+    val entitlements: List<PublisherEntitlement> = emptyList(),
+) {
+}
+
+/** A pending identity request shown only to authorized moderators. */
+data class VerificationReviewRequest(
+    val id: String,
+    val userId: String,
+    val requestedRole: VerifiedPlusRole,
+    val evidence: List<String>,
+    val createdAt: String,
+)
+
+/** Public-facing publisher analytics; values are aggregates, never viewer identities. */
+data class PublisherAnalytics(
+    val profileViews: Long = 0,
+    val projectViews: Long = 0,
+    val downloads: Long = 0,
+    val uniqueDownloads: Long? = null,
+    val followerCount: Long = 0,
+    val periodStart: String? = null,
+    val periodEnd: String? = null,
+)
+
+/**
+ * Verified+ transport port. The Supabase implementation uses the signed-in user's JWT and
+ * PostgREST RLS. Default methods keep hosts and test doubles source-compatible while UI wiring
+ * and the remaining server capabilities are delivered. Mutations must remain server-authorized.
+ */
+
+/** Metadata for a publisher API key. Stored hashes and secrets are never returned by list calls. */
+data class PublisherApiKey(
+    val id: String,
+    val name: String,
+    val scopes: List<String>,
+    val lastUsedAt: String? = null,
+    val expiresAt: String? = null,
+    val revokedAt: String? = null,
+    val createdAt: String? = null,
+)
+
+/** One-time API key creation response. Show [secret] once; never persist it in app preferences. */
+data class CreatedPublisherApiKey(
+    val id: String,
+    val secret: String,
+    val name: String,
+    val scopes: List<String>,
+    val expiresAt: String? = null,
+)
+
+/** A publisher's featured project/post pin. */
+data class PublisherFeaturedItem(val id: String, val itemType: String, val itemId: String, val position: Int)
+
+/** A publisher announcement. */
+data class PublisherAnnouncement(
+    val id: String, val title: String, val body: String,
+    val linkUrl: String? = null, val scheduledAt: String? = null,
+    val publishedAt: String? = null, val disabledAt: String? = null,
+)
+
+/** A Verified+ collection owned by a publisher. */
+data class VerifiedCollection(
+    val id: String, val title: String, val description: String, val visibility: String,
+)
+
+/** A team and the current user's role in it. */
+data class PublisherTeam(val id: String, val name: String, val slug: String, val role: String)
+
+/** A project ownership claim and its review status. */
+data class ProjectOwnershipClaim(
+    val id: String, val projectId: String, val status: String,
+    val createdAt: String, val reviewerNote: String? = null,
+)
+
+interface VerifiedPlusService {
+    fun available(): Boolean = false
+
+    fun myAccount(): StoreResult<VerifiedPlusAccount> =
+        StoreResult.Unavailable("Verified+ is not available in this build")
+
+    fun publisherAnalytics(handle: String): StoreResult<PublisherAnalytics> =
+        StoreResult.Unavailable("Publisher analytics are not available in this build")
+
+    fun myPremiumProfile(): StoreResult<PublisherPremiumProfile> =
+        StoreResult.Unavailable("Premium profile is not available in this build")
+
+    fun savePremiumProfile(profile: PublisherPremiumProfile): StoreResult<Unit> =
+        StoreResult.Unavailable("Premium profile editing is not available in this build")
+
+    fun requestVerification(
+        role: VerifiedPlusRole,
+        evidence: List<String>,
+    ): StoreResult<String> =
+        StoreResult.Unavailable("Verification requests are not available in this build")
+
+    fun adminRequests(): StoreResult<List<VerificationReviewRequest>> =
+        StoreResult.Unavailable("Verification review is not available in this build")
+
+    fun adminReviewRequest(id: String, approved: Boolean, note: String? = null): StoreResult<Unit> =
+        StoreResult.Unavailable("Verification review is not available in this build")
+
+    fun adminGrantEntitlement(userId: String, featureKey: String, expiresAt: String? = null): StoreResult<String> =
+        StoreResult.Unavailable("Entitlement management is not available in this build")
+
+    fun adminRevokeEntitlement(id: String, note: String? = null): StoreResult<Unit> =
+        StoreResult.Unavailable("Entitlement management is not available in this build")
+
+
+    fun publisherApiKeys(): StoreResult<List<PublisherApiKey>> =
+        StoreResult.Unavailable("Publisher API keys are not available in this build")
+
+    fun createPublisherApiKey(name: String, scopes: List<String>, expiresAt: String? = null): StoreResult<CreatedPublisherApiKey> =
+        StoreResult.Unavailable("Publisher API keys are not available in this build")
+
+    fun revokePublisherApiKey(id: String): StoreResult<Boolean> =
+        StoreResult.Unavailable("Publisher API keys are not available in this build")
+
+    fun featuredItems(): StoreResult<List<PublisherFeaturedItem>> =
+        StoreResult.Unavailable("Featured content is not available in this build")
+
+    fun publisherAnnouncements(): StoreResult<List<PublisherAnnouncement>> =
+        StoreResult.Unavailable("Publisher announcements are not available in this build")
+
+    fun verifiedCollections(): StoreResult<List<VerifiedCollection>> =
+        StoreResult.Unavailable("Verified collections are not available in this build")
+
+    fun publisherTeams(): StoreResult<List<PublisherTeam>> =
+        StoreResult.Unavailable("Team management is not available in this build")
+
+    fun ownershipClaims(): StoreResult<List<ProjectOwnershipClaim>> =
+        StoreResult.Unavailable("Ownership claims are not available in this build")
+
+    companion object {
+        val Unsupported: VerifiedPlusService = object : VerifiedPlusService {}
+    }
+}

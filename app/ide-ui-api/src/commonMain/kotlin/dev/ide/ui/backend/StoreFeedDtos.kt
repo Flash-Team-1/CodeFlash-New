@@ -451,6 +451,43 @@ data class UiMyProfile(
     val moderationQueue: Int = 0,
 )
 
+/** Premium profile fields owned by the signed-in publisher. */
+data class UiVerifiedPlusProfile(
+    val bannerUrl: String? = null,
+    val themeKey: String = "default",
+    val portfolioSlug: String? = null,
+    val portfolioVisible: Boolean = false,
+    val bio: String? = null,
+    val skills: List<String> = emptyList(),
+    val externalLinks: List<String> = emptyList(),
+)
+
+/** A pending Verified+ identity review item shown to store moderators. */
+data class UiVerificationReviewRequest(
+    val id: String,
+    val userId: String,
+    val requestedRole: String,
+    val evidence: List<String>,
+    val createdAt: String,
+)
+
+/** One premium capability grant attached to the signed-in publisher. */
+data class UiPublisherEntitlement(
+    val featureKey: String,
+    val grantSource: String,
+    val startsAt: String,
+    val expiresAt: String? = null,
+    val revokedAt: String? = null,
+)
+
+/** Verified+ state for the signed-in account. */
+data class UiVerifiedPlusAccount(
+    val verified: Boolean,
+    val role: String? = null,
+    val requestStatus: String? = null,
+    val entitlements: List<UiPublisherEntitlement> = emptyList(),
+)
+
 // ---- moderation ----
 
 /**

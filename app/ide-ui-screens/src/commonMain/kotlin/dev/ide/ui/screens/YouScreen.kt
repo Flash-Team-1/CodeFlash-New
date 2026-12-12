@@ -542,6 +542,9 @@ private fun YouPage(
                 Spacer(Modifier.height(12.dp))
             }
         }
+        item("verified-plus") {
+            VerifiedPlusCard(backend, isModerator = profile.isModerator)
+        }
         item("verified-status") {
             VerifiedStatusCard(backend, profileVerified = profile.verified)
         }
@@ -569,6 +572,324 @@ private fun YouPage(
             Spacer(Modifier.height(32.dp))
         }
     } }
+}
+
+/**
+ * Verified+ identity review and capability overview.
+ *
+ * Verification is reviewed by the team; paid capabilities are granted independently by trusted
+ * server-side administration. This card never offers a client-side purchase or self-approval path.
+ */
+@Composable
+private fun VerifiedPlusCard(backend: IdeBackend, isModerator: Boolean) {
+    if (!backend.store.verifiedPlusAvailable()) return
+    val c = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var account by remember { mutableStateOf<dev.ide.ui.backend.UiVerifiedPlusAccount?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var role by rememberSaveable { mutableStateOf("developer") }
+    var evidence by rememberSaveable { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var adminRequests by remember { mutableStateOf<List<dev.ide.ui.backend.UiVerificationReviewRequest>>(emptyList()) }
+    var adminUserId by rememberSaveable { mutableStateOf("") }
+    var adminFeature by rememberSaveable { mutableStateOf("premium_profile") }
+    var adminExpiry by rememberSaveable { mutableStateOf("") }
+    var revokeId by rememberSaveable { mutableStateOf("") }
+    var adminMessage by remember { mutableStateOf<String?>(null) }
+    var adminBusy by remember { mutableStateOf(false) }
+    var studioTheme by rememberSaveable { mutableStateOf("default") }
+    var studioSlug by rememberSaveable { mutableStateOf("") }
+    var studioBio by rememberSaveable { mutableStateOf("") }
+    var studioBanner by rememberSaveable { mutableStateOf("") }
+    var studioSkills by rememberSaveable { mutableStateOf("") }
+    var studioLinks by rememberSaveable { mutableStateOf("") }
+    var portfolioVisible by rememberSaveable { mutableStateOf(false) }
+    var profileSaving by remember { mutableStateOf(false) }
+    var profileMessage by remember { mutableStateOf<String?>(null) }
+
+    fun refresh() {
+        scope.launch {
+            loading = true
+            account = runCatching { backend.store.myVerifiedPlus() }.getOrNull()
+            loading = false
+        }
+    }
+    LaunchedEffect(backend) { refresh() }
+    LaunchedEffect(backend, isModerator) {
+        if (isModerator) {
+            adminRequests = runCatching { backend.store.adminVerifiedPlusRequests() }.getOrDefault(emptyList())
+        }
+    }
+    val hasPremiumProfile = account?.entitlements?.any {
+        it.featureKey == "premium_profile" && it.revokedAt == null
+    } == true
+    LaunchedEffect(backend, hasPremiumProfile) {
+        if (hasPremiumProfile) {
+            val profile = runCatching { backend.store.myVerifiedPlusProfile() }.getOrNull()
+            if (profile != null) {
+                studioTheme = profile.themeKey
+                studioSlug = profile.portfolioSlug.orEmpty()
+                studioBio = profile.bio.orEmpty()
+                studioBanner = profile.bannerUrl.orEmpty()
+                studioSkills = profile.skills.joinToString(", ")
+                studioLinks = profile.externalLinks.joinToString("\n")
+                portfolioVisible = profile.portfolioVisible
+            }
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = c.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Verified+", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+                    Text(
+                        "توثيق المطور ومميزات الناشر المتقدمة",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.onSurfaceVariant,
+                    )
+                }
+                Surface(shape = RoundedCornerShape(50), color = c.primaryContainer) {
+                    Text("PLUS", style = MaterialTheme.typography.labelSmall, color = c.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                }
+            }
+            if (loading) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else {
+                val current = account
+                if (current == null) {
+                    Text(
+                        "تعذر تحميل حالة Verified+. تأكد من اتصالك بالإنترنت ثم أعد المحاولة.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.onSurfaceVariant,
+                    )
+                    OutlinedButton(onClick = ::refresh) { Text("إعادة المحاولة") }
+                } else {
+                    val status = current.requestStatus
+                    Text(
+                        when {
+                            current.verified -> "حسابك موثق كـ " + (current.role ?: "ناشر")
+                            status == "pending" -> "طلب التوثيق قيد المراجعة"
+                            status == "rejected" -> "تم رفض آخر طلب. يمكنك إرسال طلب جديد."
+                            status == "suspended" -> "حالة التوثيق موقوفة حاليًا"
+                            else -> "حسابك لم يحصل على توثيق Verified+ بعد"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (current.verified) c.primary else c.onSurface,
+                    )
+                    if (current.entitlements.isNotEmpty()) {
+                        Text("المميزات المسجلة", style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+                        current.entitlements.filter { it.revokedAt == null }.forEach { grant ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("✓", color = c.primary)
+                                Spacer(Modifier.size(8.dp))
+                                Text(grant.featureKey, style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
+                                Spacer(Modifier.weight(1f))
+                                Text(grant.expiresAt?.take(10) ?: "دائم", style = MaterialTheme.typography.labelSmall,
+                                    color = c.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    if (hasPremiumProfile) {
+                        androidx.compose.material3.HorizontalDivider()
+                        Text("Premium Profile", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                        Text("خصص شكل ملفك واعرض معرض أعمالك وروابطك.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                        Text("الثيم", style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("default", "midnight", "ocean", "sunset", "forest", "neon").forEach { theme ->
+                                if (studioTheme == theme) {
+                                    Button(onClick = { studioTheme = theme }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                                        Text(theme)
+                                    }
+                                } else {
+                                    OutlinedButton(onClick = { studioTheme = theme }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                                        Text(theme)
+                                    }
+                                }
+                            }
+                        }
+                        OutlinedTextField(value = studioSlug, onValueChange = { studioSlug = it.lowercase() },
+                            modifier = Modifier.fillMaxWidth(), label = { Text("Portfolio slug") }, singleLine = true)
+                        OutlinedTextField(value = studioBio, onValueChange = { studioBio = it },
+                            modifier = Modifier.fillMaxWidth(), label = { Text("نبذة Premium") }, minLines = 2, maxLines = 4)
+                        OutlinedTextField(value = studioBanner, onValueChange = { studioBanner = it },
+                            modifier = Modifier.fillMaxWidth(), label = { Text("Banner image URL") }, singleLine = true)
+                        OutlinedTextField(value = studioSkills, onValueChange = { studioSkills = it },
+                            modifier = Modifier.fillMaxWidth(), label = { Text("Skills — افصل بينها بفاصلة") }, minLines = 2, maxLines = 3)
+                        OutlinedTextField(value = studioLinks, onValueChange = { studioLinks = it },
+                            modifier = Modifier.fillMaxWidth(), label = { Text("External links — رابط بكل سطر") }, minLines = 2, maxLines = 4)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("إظهار Portfolio للعامة", modifier = Modifier.weight(1f), color = c.onSurface)
+                            OutlinedButton(onClick = { portfolioVisible = !portfolioVisible }) {
+                                Text(if (portfolioVisible) "ظاهر" else "مخفي")
+                            }
+                        }
+                        Button(
+                            enabled = !profileSaving,
+                            onClick = {
+                                profileSaving = true
+                                profileMessage = null
+                                val dto = dev.ide.ui.backend.UiVerifiedPlusProfile(
+                                    bannerUrl = studioBanner.trim().takeIf { it.isNotEmpty() },
+                                    themeKey = studioTheme,
+                                    portfolioSlug = studioSlug.trim().takeIf { it.isNotEmpty() },
+                                    portfolioVisible = portfolioVisible,
+                                    bio = studioBio.trim().takeIf { it.isNotEmpty() },
+                                    skills = studioSkills.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+                                    externalLinks = studioLinks.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+                                )
+                                scope.launch {
+                                    val failure = backend.store.saveVerifiedPlusProfile(dto)
+                                    profileSaving = false
+                                    profileMessage = failure ?: "تم حفظ إعدادات Premium Profile."
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(if (profileSaving) "جارٍ الحفظ..." else "حفظ Premium Profile") }
+                        profileMessage?.let { Text(it, color = if (it.startsWith("تم")) c.primary else c.error,
+                            style = MaterialTheme.typography.bodySmall) }
+                    } else {
+                        Text("تعديل Premium Profile يحتاج تفعيل ميزة premium_profile على حسابك.",
+                            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                    }
+                    if (!current.verified && status != "pending" && status != "suspended") {
+                        Text("نوع الحساب المطلوب", style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("developer" to "Developer", "publisher" to "Publisher", "studio" to "Studio").forEach { (value, label) ->
+                                if (role == value) {
+                                    Button(onClick = { role = value }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                                        Text(label)
+                                    }
+                                } else {
+                                    OutlinedButton(onClick = { role = value }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                                        Text(label)
+                                    }
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = evidence,
+                            onValueChange = { evidence = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("روابط أعمالك وأدلة الهوية") },
+                            placeholder = { Text("ضع كل رابط في سطر منفصل") },
+                            minLines = 2,
+                            maxLines = 5,
+                            enabled = !sending,
+                        )
+                        Text("حتى 10 روابط، كل رابط في سطر منفصل.", style = MaterialTheme.typography.labelSmall,
+                            color = c.onSurfaceVariant)
+                        Button(
+                            enabled = !sending && evidence.isNotBlank(),
+                            onClick = {
+                                val links = evidence.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                                sending = true
+                                error = null
+                                message = null
+                                scope.launch {
+                                    val failure = backend.store.requestVerifiedPlusVerification(role, links)
+                                    sending = false
+                                    if (failure == null) {
+                                        message = "تم إرسال طلبك للمراجعة بنجاح."
+                                        refresh()
+                                    } else error = failure
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(if (sending) "جارٍ الإرسال..." else "إرسال طلب التوثيق")
+                        }
+                    }
+                }
+            }
+            message?.let { Text(it, color = c.primary, style = MaterialTheme.typography.bodySmall) }
+            error?.let { Text(it, color = c.error, style = MaterialTheme.typography.bodySmall) }
+            if (isModerator) {
+                androidx.compose.material3.HorizontalDivider()
+                Text("إدارة Verified+ (للمشرفين)", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                if (adminRequests.isEmpty()) {
+                    Text("لا توجد طلبات توثيق معلّقة.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                } else {
+                    adminRequests.forEach { request ->
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(request.requestedRole.uppercase() + " · " + request.userId, style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+                            Text(request.evidence.joinToString("\n"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(enabled = !adminBusy, onClick = {
+                                    adminBusy = true
+                                    scope.launch {
+                                        val failure = backend.store.adminReviewVerifiedPlusRequest(request.id, true)
+                                        adminBusy = false
+                                        adminMessage = failure ?: "تم قبول طلب التوثيق."
+                                        adminRequests = runCatching { backend.store.adminVerifiedPlusRequests() }.getOrDefault(emptyList())
+                                    }
+                                }) { Text("قبول") }
+                                OutlinedButton(enabled = !adminBusy, onClick = {
+                                    adminBusy = true
+                                    scope.launch {
+                                        val failure = backend.store.adminReviewVerifiedPlusRequest(request.id, false, "Rejected by moderator")
+                                        adminBusy = false
+                                        adminMessage = failure ?: "تم رفض طلب التوثيق."
+                                        adminRequests = runCatching { backend.store.adminVerifiedPlusRequests() }.getOrDefault(emptyList())
+                                    }
+                                }) { Text("رفض") }
+                            }
+                        }
+                    }
+                }
+                Text("منح ميزة لحساب", style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+                OutlinedTextField(value = adminUserId, onValueChange = { adminUserId = it }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("User UUID") }, singleLine = true)
+                OutlinedTextField(value = adminFeature, onValueChange = { adminFeature = it.trim() }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Feature key") }, singleLine = true)
+                OutlinedTextField(value = adminExpiry, onValueChange = { adminExpiry = it }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Expiry ISO-8601 (اختياري)") }, singleLine = true)
+                Button(
+                    enabled = !adminBusy && adminUserId.isNotBlank() && adminFeature.isNotBlank(),
+                    onClick = {
+                        adminBusy = true
+                        scope.launch {
+                            val failure = backend.store.adminGrantVerifiedPlus(adminUserId.trim(), adminFeature.trim(),
+                                adminExpiry.trim().takeIf { it.isNotBlank() })
+                            adminBusy = false
+                            adminMessage = failure ?: "تم منح الميزة."
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("منح الميزة") }
+                Text("سحب ميزة", style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+                OutlinedTextField(value = revokeId, onValueChange = { revokeId = it }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Entitlement UUID") }, singleLine = true)
+                OutlinedButton(
+                    enabled = !adminBusy && revokeId.isNotBlank(),
+                    onClick = {
+                        adminBusy = true
+                        scope.launch {
+                            val failure = backend.store.adminRevokeVerifiedPlus(revokeId.trim(), "Revoked by moderator")
+                            adminBusy = false
+                            adminMessage = failure ?: "تم سحب الميزة."
+                            revokeId = ""
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("سحب الميزة") }
+                adminMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall,
+                    color = if (it.startsWith("تم")) c.primary else c.error) }
+            }
+            Text(
+                "التوثيق لا يمنح كل المميزات تلقائيًا؛ يتم تفعيل كل ميزة حسب صلاحيات الحساب من الخادم.",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 /**

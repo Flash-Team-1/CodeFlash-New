@@ -64,6 +64,8 @@ internal class StoreBackend(
         dev.ide.store.StoreModerationService.Unsupported,
     private val reviewService: dev.ide.store.StoreReviewService =
         dev.ide.store.StoreReviewService.Unsupported,
+    private val verifiedPlusService: dev.ide.store.VerifiedPlusService =
+        dev.ide.store.VerifiedPlusService.Unsupported,
 ) : StoreService {
 
     private fun templates(): List<ProjectTemplate> =
@@ -606,6 +608,129 @@ internal class StoreBackend(
             manager.preferenceKeys("store.submission.seen.$slug.")
         manager.setPreferences(stale.associateWith { "" })
     }
+
+    // ---- Verified+ ----
+
+    override fun verifiedPlusAvailable(): Boolean = verifiedPlusService.available()
+
+    override suspend fun myVerifiedPlus(): dev.ide.ui.backend.UiVerifiedPlusAccount? = withContext(storeIo) {
+        when (val result = verifiedPlusService.myAccount()) {
+            is dev.ide.store.StoreResult.Ok -> result.value.let { account ->
+                dev.ide.ui.backend.UiVerifiedPlusAccount(
+                    verified = account.verified,
+                    role = account.role?.wire,
+                    requestStatus = account.requestStatus?.wire,
+                    entitlements = account.entitlements.map { grant ->
+                        dev.ide.ui.backend.UiPublisherEntitlement(
+                            featureKey = grant.featureKey,
+                            grantSource = grant.grantSource,
+                            startsAt = grant.startsAt,
+                            expiresAt = grant.expiresAt,
+                            revokedAt = grant.revokedAt,
+                        )
+                    },
+                )
+            }
+            is dev.ide.store.StoreResult.Unavailable -> null
+            is dev.ide.store.StoreResult.Failed -> null
+        }
+    }
+
+    override suspend fun requestVerifiedPlusVerification(role: String, evidence: List<String>): String? =
+        withContext(storeIo) {
+            val parsedRole = when (role.lowercase()) {
+                "developer" -> dev.ide.store.VerifiedPlusRole.DEVELOPER
+                "publisher" -> dev.ide.store.VerifiedPlusRole.PUBLISHER
+                "studio" -> dev.ide.store.VerifiedPlusRole.STUDIO
+                else -> return@withContext "Choose a valid verification role"
+            }
+            when (val result = verifiedPlusService.requestVerification(parsedRole, evidence)) {
+                is dev.ide.store.StoreResult.Ok -> null
+                is dev.ide.store.StoreResult.Unavailable -> result.reason
+                is dev.ide.store.StoreResult.Failed -> result.message
+            }
+        }
+
+    override suspend fun myVerifiedPlusProfile(): dev.ide.ui.backend.UiVerifiedPlusProfile? =
+        withContext(storeIo) {
+            when (val result = verifiedPlusService.myPremiumProfile()) {
+                is dev.ide.store.StoreResult.Ok -> result.value.let { profile ->
+                    dev.ide.ui.backend.UiVerifiedPlusProfile(
+                        bannerUrl = profile.bannerUrl,
+                        themeKey = profile.themeKey,
+                        portfolioSlug = profile.portfolioSlug,
+                        portfolioVisible = profile.portfolioVisible,
+                        bio = profile.bio,
+                        skills = profile.skills,
+                        externalLinks = profile.externalLinks,
+                    )
+                }
+                is dev.ide.store.StoreResult.Unavailable -> null
+                is dev.ide.store.StoreResult.Failed -> null
+            }
+        }
+
+    override suspend fun saveVerifiedPlusProfile(profile: dev.ide.ui.backend.UiVerifiedPlusProfile): String? =
+        withContext(storeIo) {
+            val model = dev.ide.store.PublisherPremiumProfile(
+                bannerUrl = profile.bannerUrl,
+                themeKey = profile.themeKey,
+                portfolioSlug = profile.portfolioSlug,
+                portfolioVisible = profile.portfolioVisible,
+                bio = profile.bio,
+                skills = profile.skills,
+                externalLinks = profile.externalLinks,
+            )
+            when (val result = verifiedPlusService.savePremiumProfile(model)) {
+                is dev.ide.store.StoreResult.Ok -> null
+                is dev.ide.store.StoreResult.Unavailable -> result.reason
+                is dev.ide.store.StoreResult.Failed -> result.message
+            }
+        }
+
+    override suspend fun adminVerifiedPlusRequests(): List<dev.ide.ui.backend.UiVerificationReviewRequest> =
+        withContext(storeIo) {
+            when (val result = verifiedPlusService.adminRequests()) {
+                is dev.ide.store.StoreResult.Ok -> result.value.map { request ->
+                    dev.ide.ui.backend.UiVerificationReviewRequest(
+                        id = request.id,
+                        userId = request.userId,
+                        requestedRole = request.requestedRole.wire,
+                        evidence = request.evidence,
+                        createdAt = request.createdAt,
+                    )
+                }
+                is dev.ide.store.StoreResult.Unavailable -> emptyList()
+                is dev.ide.store.StoreResult.Failed -> emptyList()
+            }
+        }
+
+    override suspend fun adminReviewVerifiedPlusRequest(id: String, approved: Boolean, note: String?): String? =
+        withContext(storeIo) {
+            when (val result = verifiedPlusService.adminReviewRequest(id, approved, note)) {
+                is dev.ide.store.StoreResult.Ok -> null
+                is dev.ide.store.StoreResult.Unavailable -> result.reason
+                is dev.ide.store.StoreResult.Failed -> result.message
+            }
+        }
+
+    override suspend fun adminGrantVerifiedPlus(userId: String, featureKey: String, expiresAt: String?): String? =
+        withContext(storeIo) {
+            when (val result = verifiedPlusService.adminGrantEntitlement(userId, featureKey, expiresAt)) {
+                is dev.ide.store.StoreResult.Ok -> null
+                is dev.ide.store.StoreResult.Unavailable -> result.reason
+                is dev.ide.store.StoreResult.Failed -> result.message
+            }
+        }
+
+    override suspend fun adminRevokeVerifiedPlus(id: String, note: String?): String? =
+        withContext(storeIo) {
+            when (val result = verifiedPlusService.adminRevokeEntitlement(id, note)) {
+                is dev.ide.store.StoreResult.Ok -> null
+                is dev.ide.store.StoreResult.Unavailable -> result.reason
+                is dev.ide.store.StoreResult.Failed -> result.message
+            }
+        }
 
     // ---- your own profile ----
 

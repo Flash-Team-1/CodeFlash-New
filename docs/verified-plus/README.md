@@ -1,0 +1,162 @@
+# CodeFlash Verified+ — Implementation Blueprint
+
+> Status: architecture/specification scaffold. This document does not claim that the features below are already implemented or enabled in the app. Each capability must be implemented and tested in its owning layer before being exposed to users.
+
+## Implementation status
+
+The branch now contains an initial authenticated transport and a database-hardening migration:
+
+- `SupabaseVerifiedPlusService` reads the signed-in account's latest verification request and its own entitlement rows through PostgREST using the user's access token.
+- Verification requests can be submitted with a bounded evidence list. RLS determines the caller identity and prevents a client from approving itself.
+- The service is registered by the Android and desktop hosts, injected into `StoreBackend`, and exposed through the UI's `StoreService` contract.
+- The You/account screen now shows Verified+ state, pending/approved/rejected status, granted entitlement keys, a role/evidence request form, and a Premium Profile editor for theme, portfolio, bio, skills and external links.
+- Moderator controls are exposed through the existing moderator identity: pending review queue, approve/reject actions, entitlement grant and revoke. The privileged operations call database RPCs that re-check `store_is_admin()` server-side.
+- `002_verified_plus_hardening.sql` tightens entitlement lookup to the caller's own account, adds one-pending-request protection, grants the required PostgREST table privileges, and enforces entitlements on premium profile and collection-item writes.
+- `003_verified_plus_admin.sql` adds moderator-only review/grant/revoke RPCs, an admin-only review queue policy, and an audit log for privileged actions.
+- `004_premium_profile_constraints.sql` adds database-side validation for premium profile themes, portfolio slugs, bios, skills and external links.
+- `005_verified_plus_capabilities.sql` adds server-enforced featured-item limits, one-time API key creation/revocation (hash-only persistence), team project write policy, follower/team/entitlement exclusive-post access, moderator ownership-claim review/audit, and pseudonymous analytics event/aggregate RPCs.
+- `006_verified_plus_api_key_privacy.sql` removes direct API-key table reads (including hashes), exposes safe key metadata through a scoped RPC, and restricts analytics ingestion to authenticated callers.
+- Analytics reads aggregate profile/project/download events from the new RPC. Event ingestion must be routed through a rate-limited trusted Edge Function before public production use; do not expose the ingestion RPC to anonymous clients.
+- Scoped API key list/create/revoke transport is wired. The secret is generated server-side, returned once, and only its SHA-256 hash is stored. The Studio UI and API gateway/rate-limit enforcement remain separate work.
+- Publisher Studio is not complete yet: featured items, announcements, teams, collections, exclusive posts and ownership claims have schema/security foundations, but their full CRUD screens and end-to-end transport wiring are still pending. GitHub OAuth/sync requires a trusted Edge Function and secret-vault integration; this branch intentionally does not accept or store raw GitHub tokens from the Android client. The foundation tables and entitlement gates are not those features being fully shipped.
+
+Apply migrations `001` through `006` in order to a staging Supabase project only after comparing the table names, existing `store_is_admin()` function, and grants with the live project. Neither migration has been applied or validated against the live database as part of this branch work. A client-side service key must never be used.
+
+## Goal
+
+Turn verification into a trust signal and Verified+ into a developer/publisher toolset. Verification must never be purchasable by itself: it represents reviewed identity/ownership. Premium entitlements are separate, server-authorized capabilities that may be granted by plan or by an administrator.
+
+## Existing CodeFlash integration points
+
+The current codebase already contains publisher-facing surfaces and store infrastructure, including:
+- `PublisherProfileScreen` and `ProfileHero` in `app/ide-ui-screens`.
+- `PublisherHighlights` for publisher catalogue highlights.
+- Store API contracts in `services/store-api`.
+- Supabase-backed account, moderation, submissions, and store services in `services/store-impl`.
+- Existing moderation and announcement UI.
+
+The implementation should extend these established seams rather than create a parallel account or store stack.
+
+## Product capabilities
+
+### A. Profile and identity
+1. **Premium Profile** — configurable banner, profile layout, featured projects, external links, public activity metrics.
+2. **Advanced Analytics** — profile views, project views, unique downloads, daily/monthly trends, referrers where privacy-safe, follower growth, exportable reports.
+3. **Verification Badge Types** — Verified Developer, Verified Publisher, Official Studio. Badge type is assigned by review/admin policy, not purchased.
+4. **Featured Content** — pin up to three posts and five projects; server-enforced limits and ordering.
+5. **Profile Themes** — curated color themes and backgrounds with accessible contrast and safe fallbacks.
+6. **Developer Portfolio** — public shareable portfolio page with skills, links, featured work, and aggregate public statistics.
+
+### B. Publisher tools
+7. **Publisher Studio** — manage owned listings, metadata, media, releases, moderation state, and reviews from one dashboard.
+8. **Advanced Release Manager** — Beta/Stable channels, release notes, version history, staged testers, notifications, and rollback metadata.
+9. **Download Insights** — per-release downloads, unique installations where measurable, trends, ratings, and export.
+10. **Publisher Announcements** — create, schedule, edit, disable, and archive announcements; measure impressions and engagement.
+11. **GitHub Auto Sync** — connect a repository, detect Releases/tags, import changelogs and artifacts, then require publisher approval before publishing.
+12. **Verified Collections** — curated collections of projects with ordering, tags, descriptions, and shareable pages.
+13. **Project Ownership Protection** — verified ownership claims, transfer history, impersonation/copy reports, and reviewed dispute resolution.
+
+### C. Collaboration and community
+14. **Team Management** — studio/team creation, invitations, membership, roles (Owner/Admin/Developer), project-scoped permissions, and auditable ownership transfer.
+15. **Exclusive Posts** — audience-restricted posts and early previews; access checks must happen server-side.
+16. **Priority Messages** — inbox filters, folders, saved replies, and contact-request automation; do not promise delivery priority unless the messaging backend supports it.
+17. **Creator Spotlight** — transparent, rotating discovery placements with eligibility rules and anti-abuse controls.
+18. **Early Access Program** — opt-in preview builds, feedback collection, tester status, and feature flags.
+19. **Developer Support** — priority support queue, report attachments, status tracking, and moderator/admin routing.
+
+### D. Platform integration
+20. **Verified Developer API** — scoped API keys, revocation, rate limits, audit logs, project/release operations, and analytics endpoints.
+
+## Verification and entitlement model
+
+Use separate concepts:
+- **Verification status:** unverified, pending, verified, rejected, suspended.
+- **Verified role:** developer, publisher, official studio.
+- **Entitlements:** individual feature grants with source, start/end time, and revocation metadata.
+- **Team membership:** role and project scope, independent of personal verification.
+
+Suggested tiers:
+- **Verified Developer:** profile customization, featured content, basic analytics, early-access eligibility.
+- **Verified Publisher:** Developer entitlements plus Publisher Studio, release management, download insights, announcements, and GitHub sync.
+- **Official Studio:** Publisher entitlements plus team management, developer API, studio portfolio, ownership protection, and priority support.
+
+Do not infer access from a badge string or client-side preference. Every privileged operation must be authorized server-side.
+
+## Suggested data model
+
+Adapt names to existing Supabase schema and migrations before implementation; do not create duplicate user or publisher tables if equivalent tables already exist.
+
+- `verification_requests`: id, user_id, requested_role, status, evidence_refs, reviewer_id, reviewer_note, created_at, reviewed_at.
+- `publisher_entitlements`: id, user_id, feature_key, grant_source, starts_at, expires_at, revoked_at, granted_by, metadata.
+- `publisher_profiles`: user_id, banner_ref, theme_key, portfolio_slug, portfolio_visibility, updated_at.
+- `publisher_featured_items`: id, user_id, item_type, item_id, position, created_at.
+- `publisher_analytics_daily`: owner_id, item_id, metric_date, profile_views, project_views, downloads, unique_downloads; aggregate only what can be measured accurately.
+- `publisher_announcements`: id, publisher_id, title, body, link_url, scheduled_at, published_at, disabled_at.
+- `publisher_teams`: id, name, slug, owner_id, created_at.
+- `publisher_team_members`: team_id, user_id, role, invited_by, joined_at.
+- `publisher_team_projects`: team_id, project_id, permission.
+- `github_connections`: id, user_id, installation/repository identifiers, encrypted credential reference, scopes, status.
+- `publisher_api_keys`: id, user_id, key_hash, scopes, last_used_at, expires_at, revoked_at.
+- `project_ownership_claims`: id, project_id, claimant_id, evidence_refs, status, reviewer_id, reviewed_at.
+- `exclusive_content_access`: content_id, audience_rule, entitlement_key or explicit audience reference.
+
+### Security and privacy requirements
+- Enable RLS on all user-owned and team-owned tables.
+- Use database policies/RPCs or trusted edge functions for entitlement checks.
+- Never ship Supabase service-role credentials or raw GitHub tokens in the client.
+- Store only hashed API keys; show the secret once at creation.
+- Encrypt OAuth tokens server-side and request minimum GitHub scopes.
+- Validate team role and project ownership on every write.
+- Prevent analytics from exposing personal identities or sensitive browsing behavior.
+- Add rate limits, abuse reporting, audit trails, and retention policies.
+- Treat portfolio visibility and exclusive-content audience as explicit user choices.
+- Make scheduled publishing and GitHub sync idempotent and retry-safe.
+
+## UI integration plan
+
+1. Extend the existing publisher profile header with badge type, optional banner/theme, external links, and featured projects.
+2. Add a Publisher Studio destination accessible only when the server confirms the relevant entitlement.
+3. Split Studio into Overview, Projects, Releases, Analytics, Announcements, Team, Integrations, and Settings.
+4. Add account-level Verified+ status and entitlement explanation screens.
+5. Add moderator screens for verification review, entitlement grants/revocations, ownership disputes, and audit history.
+6. Reuse current store navigation, account session, localization, design system, and moderation service patterns.
+
+## Delivery phases
+
+### Phase 0 — Foundation
+- Audit existing Supabase migrations, account/profile contracts, publisher profile query, store item ownership, and moderation RPCs.
+- Define entitlement keys and server-side authorization contract.
+- Add migration tests, RLS tests, and API contract tests.
+
+### Phase 1 — Verification and profile
+- Verification request/review lifecycle.
+- Entitlement service and admin grant/revoke UI.
+- Badge variants, profile themes, featured content, portfolio page.
+
+### Phase 2 — Publisher Studio
+- Studio dashboard, release manager, announcements, download analytics.
+- Enforce publisher ownership and entitlement checks on every action.
+
+### Phase 3 — Teams and integrations
+- Team roles and project scopes.
+- GitHub connection through a trusted backend, release detection, approval workflow.
+- Scoped developer API keys and rate limiting.
+
+### Phase 4 — Community and protection
+- Exclusive posts, spotlight, early access, support queue, verified collections, ownership disputes.
+
+## Acceptance criteria
+
+- An unverified account cannot access verified-only operations by modifying client state or API requests.
+- Removing an entitlement takes effect on the next server-authorized operation.
+- Verification and premium entitlement remain distinct.
+- A publisher can only manage projects they own or have explicit team permission for.
+- GitHub sync cannot publish without publisher approval.
+- API keys are scoped, revocable, rate-limited, and stored hashed.
+- Analytics totals are derived from documented events and clearly label estimates.
+- All user-facing strings are localized and all new screens have loading, empty, error, and signed-out states.
+- Automated tests cover entitlement decisions, RLS, role boundaries, and release workflows.
+
+## Important implementation note
+
+This is a multi-layer product initiative, not a single UI patch. Some capabilities require Supabase schema/RLS/RPC or trusted backend work, and several require external integration setup. Implementing only client screens would create insecure or nonfunctional controls. Build and merge each phase only after its backend contract and tests are in place.

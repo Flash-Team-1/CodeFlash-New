@@ -1381,6 +1381,36 @@ interface StoreService {
     /** Whether [handle] is free, for the edit form to answer while it is being typed. */
     suspend fun handleAvailable(handle: String): Boolean? = null
 
+    // ---- Verified+ ----
+
+    /** Whether the authenticated Verified+ transport is configured on this host. */
+    fun verifiedPlusAvailable(): Boolean = false
+
+    /** The signed-in account's verification state and premium capabilities. */
+    suspend fun myVerifiedPlus(): UiVerifiedPlusAccount? = null
+
+    suspend fun myVerifiedPlusProfile(): UiVerifiedPlusProfile? = null
+
+    /** Save premium profile fields. Null on success, otherwise a user-facing error. */
+    suspend fun saveVerifiedPlusProfile(profile: UiVerifiedPlusProfile): String? =
+        "Premium profile editing is not available in this build"
+
+    /** Submit an identity/role review request. Null on success, otherwise a user-facing error. */
+    suspend fun requestVerifiedPlusVerification(role: String, evidence: List<String>): String? =
+        "Verified+ requests are not available in this build"
+
+    /** Pending requests; only the backend's moderator check can authorize the data. */
+    suspend fun adminVerifiedPlusRequests(): List<UiVerificationReviewRequest> = emptyList()
+
+    suspend fun adminReviewVerifiedPlusRequest(id: String, approved: Boolean, note: String? = null): String? =
+        "Verified+ moderation is not available in this build"
+
+    suspend fun adminGrantVerifiedPlus(userId: String, featureKey: String, expiresAt: String? = null): String? =
+        "Entitlement management is not available in this build"
+
+    suspend fun adminRevokeVerifiedPlus(id: String, note: String? = null): String? =
+        "Entitlement management is not available in this build"
+
     // ---- ratings and reviews ----
 
     // ---- launch notification ----
