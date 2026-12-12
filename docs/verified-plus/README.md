@@ -9,14 +9,14 @@ The branch now contains an initial authenticated transport and a database-harden
 - `SupabaseVerifiedPlusService` reads the signed-in account's latest verification request and its own entitlement rows through PostgREST using the user's access token.
 - Verification requests can be submitted with a bounded evidence list. RLS determines the caller identity and prevents a client from approving itself.
 - The service is registered by the Android and desktop hosts, injected into `StoreBackend`, and exposed through the UI's `StoreService` contract.
-- The You/account screen now shows Verified+ state, pending/approved/rejected status, active entitlement keys, and a role/evidence request form.
+- The You/account screen now shows Verified+ state, pending/approved/rejected status, granted entitlement keys, a role/evidence request form, and a Premium Profile editor for theme, portfolio, bio, skills and external links.
 - Moderator controls are exposed through the existing moderator identity: pending review queue, approve/reject actions, entitlement grant and revoke. The privileged operations call database RPCs that re-check `store_is_admin()` server-side.
 - `002_verified_plus_hardening.sql` tightens entitlement lookup to the caller's own account, adds one-pending-request protection, grants the required PostgREST table privileges, and enforces entitlements on premium profile and collection-item writes.
-- `003_verified_plus_admin.sql` adds moderator-only review/grant/revoke RPCs and a moderator-only read policy for the review queue.
+- `003_verified_plus_admin.sql` adds moderator-only review/grant/revoke RPCs, an admin-only review queue policy, and an audit log for privileged actions.\n- `004_premium_profile_constraints.sql` adds database-side validation for premium profile themes, portfolio slugs, bios, skills and external links.
 - Analytics deliberately returns `Unavailable` until a trustworthy event/aggregate pipeline exists. It does not report fabricated zeroes.
 - Publisher Studio's remaining feature surfaces (profile themes, featured items, announcements, teams, API keys, GitHub sync, collections, exclusive posts, ownership claims) still need their dedicated CRUD services and UI. The foundation tables and entitlement gates are not those features being fully shipped.
 
-Apply migrations `001`, `002`, then `003` to a staging Supabase project only after comparing the table names, existing `store_is_admin()` function, and grants with the live project. Neither migration has been applied or validated against the live database as part of this branch work. A client-side service key must never be used.
+Apply migrations `001`, `002`, `003`, then `004` to a staging Supabase project only after comparing the table names, existing `store_is_admin()` function, and grants with the live project. Neither migration has been applied or validated against the live database as part of this branch work. A client-side service key must never be used.
 
 ## Goal
 
