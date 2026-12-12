@@ -1389,6 +1389,12 @@ interface StoreService {
     /** The signed-in account's verification state and premium capabilities. */
     suspend fun myVerifiedPlus(): UiVerifiedPlusAccount? = null
 
+    suspend fun myVerifiedPlusProfile(): UiVerifiedPlusProfile? = null
+
+    /** Save premium profile fields. Null on success, otherwise a user-facing error. */
+    suspend fun saveVerifiedPlusProfile(profile: UiVerifiedPlusProfile): String? =
+        "Premium profile editing is not available in this build"
+
     /** Submit an identity/role review request. Null on success, otherwise a user-facing error. */
     suspend fun requestVerifiedPlusVerification(role: String, evidence: List<String>): String? =
         "Verified+ requests are not available in this build"
