@@ -72,6 +72,17 @@ grant select on public.cf_verified_collection_items to anon;
 
 grant select, insert, update, delete on public.cf_exclusive_posts to authenticated;
 
+-- Premium profile fields are writable only while the profile entitlement is active.
+drop policy if exists cf_profile_insert_own on public.cf_publisher_profiles;
+drop policy if exists cf_profile_update_own on public.cf_publisher_profiles;
+create policy cf_profile_insert_own on public.cf_publisher_profiles
+for insert to authenticated
+with check (user_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'premium_profile'));
+create policy cf_profile_update_own on public.cf_publisher_profiles
+for update to authenticated
+using (user_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'premium_profile'))
+with check (user_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'premium_profile'));
+
 -- Child collection writes must remain entitled even if a collection predates a revoked grant.
 drop policy if exists cf_collection_items_manage_owner on public.cf_verified_collection_items;
 create policy cf_collection_items_manage_owner on public.cf_verified_collection_items
