@@ -451,6 +451,15 @@ data class UiMyProfile(
     val moderationQueue: Int = 0,
 )
 
+/** A pending Verified+ identity review item shown to store moderators. */
+data class UiVerificationReviewRequest(
+    val id: String,
+    val userId: String,
+    val requestedRole: String,
+    val evidence: List<String>,
+    val createdAt: String,
+)
+
 /** One premium capability grant attached to the signed-in publisher. */
 data class UiPublisherEntitlement(
     val featureKey: String,
