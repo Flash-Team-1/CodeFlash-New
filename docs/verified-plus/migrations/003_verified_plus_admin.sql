@@ -74,7 +74,7 @@ begin
         jsonb_build_object('note', nullif(left(trim(coalesce(p_note,'')), 2000), ''))
     );
 end;
-$;
+$$;
 
 create or replace function public.cf_admin_grant_entitlement(
     p_user_id uuid,
@@ -148,7 +148,7 @@ begin
     values (auth.uid(), 'entitlement_revoked', v_user_id, p_entitlement_id,
         jsonb_build_object('feature_key', v_feature_key, 'note', nullif(left(trim(coalesce(p_note,'')), 1000), '')));
 end;
-$;
+$$;
 
 revoke all on function public.cf_admin_review_verification(uuid, text, text) from public;
 revoke all on function public.cf_admin_grant_entitlement(uuid, text, timestamptz) from public;
