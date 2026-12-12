@@ -51,8 +51,8 @@ data class PublisherEntitlement(
     val expiresAt: String? = null,
     val revokedAt: String? = null,
 ) {
-    val active: Boolean
-        get() = revokedAt == null
+    val revoked: Boolean
+        get() = revokedAt != null
 }
 
 /** The signed-in user's verification state. */
@@ -62,8 +62,6 @@ data class VerifiedPlusAccount(
     val requestStatus: VerificationRequestStatus? = null,
     val entitlements: List<PublisherEntitlement> = emptyList(),
 ) {
-    fun hasFeature(feature: VerifiedPlusFeature): Boolean =
-        entitlements.any { it.featureKey == feature.key && it.active }
 }
 
 /** Public-facing publisher analytics; values are aggregates, never viewer identities. */
