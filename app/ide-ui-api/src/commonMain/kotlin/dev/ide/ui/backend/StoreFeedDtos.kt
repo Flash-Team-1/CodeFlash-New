@@ -451,6 +451,17 @@ data class UiMyProfile(
     val moderationQueue: Int = 0,
 )
 
+/** Premium profile fields owned by the signed-in publisher. */
+data class UiVerifiedPlusProfile(
+    val bannerUrl: String? = null,
+    val themeKey: String = "default",
+    val portfolioSlug: String? = null,
+    val portfolioVisible: Boolean = false,
+    val bio: String? = null,
+    val skills: List<String> = emptyList(),
+    val externalLinks: List<String> = emptyList(),
+)
+
 /** A pending Verified+ identity review item shown to store moderators. */
 data class UiVerificationReviewRequest(
     val id: String,
