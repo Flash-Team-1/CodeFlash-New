@@ -599,6 +599,16 @@ private fun VerifiedPlusCard(backend: IdeBackend, isModerator: Boolean) {
     var revokeId by rememberSaveable { mutableStateOf("") }
     var adminMessage by remember { mutableStateOf<String?>(null) }
     var adminBusy by remember { mutableStateOf(false) }
+    var premiumProfile by remember { mutableStateOf<dev.ide.ui.backend.UiVerifiedPlusProfile?>(null) }
+    var studioTheme by rememberSaveable { mutableStateOf("default") }
+    var studioSlug by rememberSaveable { mutableStateOf("") }
+    var studioBio by rememberSaveable { mutableStateOf("") }
+    var studioBanner by rememberSaveable { mutableStateOf("") }
+    var studioSkills by rememberSaveable { mutableStateOf("") }
+    var studioLinks by rememberSaveable { mutableStateOf("") }
+    var portfolioVisible by rememberSaveable { mutableStateOf(false) }
+    var profileSaving by remember { mutableStateOf(false) }
+    var profileMessage by remember { mutableStateOf<String?>(null) }
 
     fun refresh() {
         scope.launch {
@@ -611,6 +621,24 @@ private fun VerifiedPlusCard(backend: IdeBackend, isModerator: Boolean) {
     LaunchedEffect(backend, isModerator) {
         if (isModerator) {
             adminRequests = runCatching { backend.store.adminVerifiedPlusRequests() }.getOrDefault(emptyList())
+        }
+    }
+    val hasPremiumProfile = account?.entitlements?.any {
+        it.featureKey == "premium_profile" && it.revokedAt == null
+    } == true
+    LaunchedEffect(backend, hasPremiumProfile) {
+        if (hasPremiumProfile) {
+            val profile = runCatching { backend.store.myVerifiedPlusProfile() }.getOrNull()
+            premiumProfile = profile
+            if (profile != null) {
+                studioTheme = profile.themeKey
+                studioSlug = profile.portfolioSlug.orEmpty()
+                studioBio = profile.bio.orEmpty()
+                studioBanner = profile.bannerUrl.orEmpty()
+                studioSkills = profile.skills.joinToString(", ")
+                studioLinks = profile.externalLinks.joinToString("\n")
+                portfolioVisible = profile.portfolioVisible
+            }
         }
     }
 
@@ -659,7 +687,7 @@ private fun VerifiedPlusCard(backend: IdeBackend, isModerator: Boolean) {
                         color = if (current.verified) c.primary else c.onSurface,
                     )
                     if (current.entitlements.isNotEmpty()) {
-                        Text("المميزات المفعّلة", style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+                        Text("المميزات المسجلة", style = MaterialTheme.typography.titleSmall, color = c.onSurface)
                         current.entitlements.filter { it.revokedAt == null }.forEach { grant ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("✓", color = c.primary)
@@ -670,6 +698,68 @@ private fun VerifiedPlusCard(backend: IdeBackend, isModerator: Boolean) {
                                     color = c.onSurfaceVariant)
                             }
                         }
+                    }
+                    if (hasPremiumProfile) {
+                        androidx.compose.material3.HorizontalDivider()
+                        Text("Publisher Studio · Premium Profile", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                        Text("خصص شكل ملفك واعرض معرض أعمالك وروابطك.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                        Text("الثيم", style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("default", "midnight", "ocean", "sunset", "forest", "neon").forEach { theme ->
+                                if (studioTheme == theme) {
+                                    Button(onClick = { studioTheme = theme }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                                        Text(theme)
+                                    }
+                                } else {
+                                    OutlinedButton(onClick = { studioTheme = theme }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                                        Text(theme)
+                                    }
+                                }
+                            }
+                        }
+                        OutlinedTextField(value = studioSlug, onValueChange = { studioSlug = it.lowercase() },
+                            modifier = Modifier.fillMaxWidth(), label = { Text("Portfolio slug") }, singleLine = true)
+                        OutlinedTextField(value = studioBio, onValueChange = { studioBio = it },
+                            modifier = Modifier.fillMaxWidth(), label = { Text("نبذة Premium") }, minLines = 2, maxLines = 4)
+                        OutlinedTextField(value = studioBanner, onValueChange = { studioBanner = it },
+                            modifier = Modifier.fillMaxWidth(), label = { Text("Banner image URL") }, singleLine = true)
+                        OutlinedTextField(value = studioSkills, onValueChange = { studioSkills = it },
+                            modifier = Modifier.fillMaxWidth(), label = { Text("Skills — افصل بينها بفاصلة") }, minLines = 2, maxLines = 3)
+                        OutlinedTextField(value = studioLinks, onValueChange = { studioLinks = it },
+                            modifier = Modifier.fillMaxWidth(), label = { Text("External links — رابط بكل سطر") }, minLines = 2, maxLines = 4)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("إظهار Portfolio للعامة", modifier = Modifier.weight(1f), color = c.onSurface)
+                            OutlinedButton(onClick = { portfolioVisible = !portfolioVisible }) {
+                                Text(if (portfolioVisible) "ظاهر" else "مخفي")
+                            }
+                        }
+                        Button(
+                            enabled = !profileSaving,
+                            onClick = {
+                                profileSaving = true
+                                profileMessage = null
+                                val dto = dev.ide.ui.backend.UiVerifiedPlusProfile(
+                                    bannerUrl = studioBanner.trim().takeIf { it.isNotEmpty() },
+                                    themeKey = studioTheme,
+                                    portfolioSlug = studioSlug.trim().takeIf { it.isNotEmpty() },
+                                    portfolioVisible = portfolioVisible,
+                                    bio = studioBio.trim().takeIf { it.isNotEmpty() },
+                                    skills = studioSkills.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+                                    externalLinks = studioLinks.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+                                )
+                                scope.launch {
+                                    val failure = backend.store.saveVerifiedPlusProfile(dto)
+                                    profileSaving = false
+                                    profileMessage = failure ?: "تم حفظ إعدادات Premium Profile."
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(if (profileSaving) "جارٍ الحفظ..." else "حفظ Premium Profile") }
+                        profileMessage?.let { Text(it, color = if (it.startsWith("تم")) c.primary else c.error,
+                            style = MaterialTheme.typography.bodySmall) }
+                    } else {
+                        Text("Premium Profile وPublisher Studio يحتاجان تفعيل ميزة premium_profile على حسابك.",
+                            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                     }
                     if (!current.verified && status != "pending" && status != "suspended") {
                         Text("نوع الحساب المطلوب", style = MaterialTheme.typography.titleSmall, color = c.onSurface)
