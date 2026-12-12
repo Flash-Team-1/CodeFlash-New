@@ -1393,6 +1393,18 @@ interface StoreService {
     suspend fun requestVerifiedPlusVerification(role: String, evidence: List<String>): String? =
         "Verified+ requests are not available in this build"
 
+    /** Pending requests; only the backend's moderator check can authorize the data. */
+    suspend fun adminVerifiedPlusRequests(): List<UiVerificationReviewRequest> = emptyList()
+
+    suspend fun adminReviewVerifiedPlusRequest(id: String, approved: Boolean, note: String? = null): String? =
+        "Verified+ moderation is not available in this build"
+
+    suspend fun adminGrantVerifiedPlus(userId: String, featureKey: String, expiresAt: String? = null): String? =
+        "Entitlement management is not available in this build"
+
+    suspend fun adminRevokeVerifiedPlus(id: String, note: String? = null): String? =
+        "Entitlement management is not available in this build"
+
     // ---- ratings and reviews ----
 
     // ---- launch notification ----
