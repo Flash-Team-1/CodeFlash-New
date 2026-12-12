@@ -190,7 +190,7 @@ returns boolean
 language sql stable security definer
 set search_path = public, pg_temp
 as $team_member$
-    select exists (select 1 from public.cf_publisher_team_members m where m.team_id = p_team_id and m.user_id = p_user_id);
+    select p_user_id = auth.uid() and exists (select 1 from public.cf_publisher_team_members m where m.team_id = p_team_id and m.user_id = p_user_id);
 $team_member$;
 
 create or replace function public.cf_is_team_admin(p_team_id uuid, p_user_id uuid)
@@ -198,7 +198,7 @@ returns boolean
 language sql stable security definer
 set search_path = public, pg_temp
 as $team_admin$
-    select exists (select 1 from public.cf_publisher_team_members m where m.team_id = p_team_id and m.user_id = p_user_id and m.role in ('owner','admin'));
+    select p_user_id = auth.uid() and exists (select 1 from public.cf_publisher_team_members m where m.team_id = p_team_id and m.user_id = p_user_id and m.role in ('owner','admin'));
 $team_admin$;
 revoke all on function public.cf_is_team_member(uuid, uuid) from public;
 revoke all on function public.cf_is_team_admin(uuid, uuid) from public;
