@@ -205,6 +205,75 @@ revoke all on function public.cf_is_team_admin(uuid, uuid) from public;
 grant execute on function public.cf_is_team_member(uuid, uuid) to authenticated;
 grant execute on function public.cf_is_team_admin(uuid, uuid) to authenticated;
 
+-- Team creation always creates the owner membership row. The trigger runs as the table owner.
+create or replace function public.cf_add_team_owner_membership()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $team_owner$
+begin
+    insert into public.cf_publisher_team_members(team_id, user_id, role, invited_by)
+    values (new.id, new.owner_id, 'owner', new.owner_id)
+    on conflict (team_id, user_id) do update set role = 'owner';
+    return new;
+end;
+$team_owner$;
+
+drop trigger if exists cf_team_owner_membership on public.cf_publisher_teams;
+create trigger cf_team_owner_membership
+after insert on public.cf_publisher_teams
+for each row execute function public.cf_add_team_owner_membership();
+
+-- Team membership changes are only possible through this checked RPC, never direct table writes.
+create or replace function public.cf_team_invite_member(p_team_id uuid, p_user_id uuid, p_role text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $team_invite$
+begin
+    if auth.uid() is null or not public.cf_is_team_admin(p_team_id, auth.uid()) then
+        raise exception 'team_admin_required' using errcode = '42501';
+    end if;
+    if not public.cf_has_publisher_entitlement(auth.uid(), 'team_management') then
+        raise exception 'team_management_entitlement_required' using errcode = '42501';
+    end if;
+    if p_role not in ('admin','developer') then
+        raise exception 'invalid_team_role' using errcode = '22023';
+    end if;
+    insert into public.cf_publisher_team_members(team_id, user_id, role, invited_by)
+    values (p_team_id, p_user_id, p_role, auth.uid())
+    on conflict (team_id, user_id) do update
+       set role = excluded.role, invited_by = excluded.invited_by
+       where public.cf_publisher_team_members.role <> 'owner';
+end;
+$team_invite$;
+
+create or replace function public.cf_team_remove_member(p_team_id uuid, p_user_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $team_remove$
+begin
+    if auth.uid() is null or not public.cf_is_team_admin(p_team_id, auth.uid()) then
+        raise exception 'team_admin_required' using errcode = '42501';
+    end if;
+    if not public.cf_has_publisher_entitlement(auth.uid(), 'team_management') then
+        raise exception 'team_management_entitlement_required' using errcode = '42501';
+    end if;
+    delete from public.cf_publisher_team_members
+    where team_id = p_team_id and user_id = p_user_id and role <> 'owner';
+end;
+$team_remove$;
+
+revoke all on function public.cf_team_invite_member(uuid, uuid, text) from public;
+revoke all on function public.cf_team_remove_member(uuid, uuid) from public;
+grant execute on function public.cf_team_invite_member(uuid, uuid, text) to authenticated;
+grant execute on function public.cf_team_remove_member(uuid, uuid) to authenticated;
+
+
 
 
 -- RLS: users may see their own requests and entitlements, but cannot self-approve or self-grant.
@@ -256,18 +325,20 @@ for select to authenticated using (user_id = auth.uid() or public.cf_is_team_adm
 create policy cf_team_projects_read_member on public.cf_publisher_team_projects
 for select to authenticated using (public.cf_is_team_member(team_id, auth.uid()));
 create policy cf_github_connections_own on public.cf_github_connections
-for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+for all to authenticated using (user_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'github_sync'))
+with check (user_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'github_sync'));
 create policy cf_api_keys_own on public.cf_publisher_api_keys
 for all to authenticated using (user_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'developer_api'))
 with check (user_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'developer_api'));
 create policy cf_ownership_claims_read_own on public.cf_project_ownership_claims
 for select to authenticated using (claimant_id = auth.uid());
 create policy cf_ownership_claims_submit_own on public.cf_project_ownership_claims
-for insert to authenticated with check (claimant_id = auth.uid() and status = 'pending' and reviewer_id is null);
+for insert to authenticated with check (claimant_id = auth.uid() and status = 'pending' and reviewer_id is null and public.cf_has_publisher_entitlement(auth.uid(), 'ownership_protection'));
 create policy cf_collections_read_public_or_own on public.cf_verified_collections
 for select to anon, authenticated using (visibility = 'public' or owner_id = auth.uid());
 create policy cf_collections_manage_own on public.cf_verified_collections
-for all to authenticated using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+for all to authenticated using (owner_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'verified_collections'))
+with check (owner_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'verified_collections'));
 create policy cf_collection_items_read_visible on public.cf_verified_collection_items
 for select to anon, authenticated using (exists (
     select 1 from public.cf_verified_collections c
@@ -284,7 +355,8 @@ for all to authenticated using (exists (
 create policy cf_exclusive_posts_read_publisher on public.cf_exclusive_posts
 for select to authenticated using (publisher_id = auth.uid());
 create policy cf_exclusive_posts_manage_own on public.cf_exclusive_posts
-for all to authenticated using (publisher_id = auth.uid()) with check (publisher_id = auth.uid());
+for all to authenticated using (publisher_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'exclusive_posts'))
+with check (publisher_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'exclusive_posts'));
 
 -- No client-side insert/update policy exists for entitlements or review decisions by design.
 commit;
