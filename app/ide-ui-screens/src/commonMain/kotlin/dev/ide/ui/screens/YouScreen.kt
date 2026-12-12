@@ -543,7 +543,7 @@ private fun YouPage(
             }
         }
         item("verified-plus") {
-            VerifiedPlusCard(backend)
+            VerifiedPlusCard(backend, isModerator = profile.isModerator)
         }
         item("verified-status") {
             VerifiedStatusCard(backend, profileVerified = profile.verified)
@@ -581,7 +581,7 @@ private fun YouPage(
  * server-side administration. This card never offers a client-side purchase or self-approval path.
  */
 @Composable
-private fun VerifiedPlusCard(backend: IdeBackend) {
+private fun VerifiedPlusCard(backend: IdeBackend, isModerator: Boolean) {
     if (!backend.store.verifiedPlusAvailable()) return
     val c = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -592,6 +592,13 @@ private fun VerifiedPlusCard(backend: IdeBackend) {
     var sending by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var adminRequests by remember { mutableStateOf<List<dev.ide.ui.backend.UiVerificationReviewRequest>>(emptyList()) }
+    var adminUserId by rememberSaveable { mutableStateOf("") }
+    var adminFeature by rememberSaveable { mutableStateOf("premium_profile") }
+    var adminExpiry by rememberSaveable { mutableStateOf("") }
+    var revokeId by rememberSaveable { mutableStateOf("") }
+    var adminMessage by remember { mutableStateOf<String?>(null) }
+    var adminBusy by remember { mutableStateOf(false) }
 
     fun refresh() {
         scope.launch {
@@ -601,6 +608,11 @@ private fun VerifiedPlusCard(backend: IdeBackend) {
         }
     }
     LaunchedEffect(backend) { refresh() }
+    LaunchedEffect(backend, isModerator) {
+        if (isModerator) {
+            adminRequests = runCatching { backend.store.adminVerifiedPlusRequests() }.getOrDefault(emptyList())
+        }
+    }
 
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -711,6 +723,78 @@ private fun VerifiedPlusCard(backend: IdeBackend) {
             }
             message?.let { Text(it, color = c.primary, style = MaterialTheme.typography.bodySmall) }
             error?.let { Text(it, color = c.error, style = MaterialTheme.typography.bodySmall) }
+            if (isModerator) {
+                androidx.compose.material3.HorizontalDivider()
+                Text("إدارة Verified+ (للمشرفين)", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                if (adminRequests.isEmpty()) {
+                    Text("لا توجد طلبات توثيق معلّقة.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                } else {
+                    adminRequests.forEach { request ->
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(request.requestedRole.uppercase() + " · " + request.userId, style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+                            Text(request.evidence.joinToString("\n"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(enabled = !adminBusy, onClick = {
+                                    adminBusy = true
+                                    scope.launch {
+                                        val failure = backend.store.adminReviewVerifiedPlusRequest(request.id, true)
+                                        adminBusy = false
+                                        adminMessage = failure ?: "تم قبول طلب التوثيق."
+                                        adminRequests = runCatching { backend.store.adminVerifiedPlusRequests() }.getOrDefault(emptyList())
+                                    }
+                                }) { Text("قبول") }
+                                OutlinedButton(enabled = !adminBusy, onClick = {
+                                    adminBusy = true
+                                    scope.launch {
+                                        val failure = backend.store.adminReviewVerifiedPlusRequest(request.id, false, "Rejected by moderator")
+                                        adminBusy = false
+                                        adminMessage = failure ?: "تم رفض طلب التوثيق."
+                                        adminRequests = runCatching { backend.store.adminVerifiedPlusRequests() }.getOrDefault(emptyList())
+                                    }
+                                }) { Text("رفض") }
+                            }
+                        }
+                    }
+                }
+                Text("منح ميزة لحساب", style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+                OutlinedTextField(value = adminUserId, onValueChange = { adminUserId = it }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("User UUID") }, singleLine = true)
+                OutlinedTextField(value = adminFeature, onValueChange = { adminFeature = it.trim() }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Feature key") }, singleLine = true)
+                OutlinedTextField(value = adminExpiry, onValueChange = { adminExpiry = it }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Expiry ISO-8601 (اختياري)") }, singleLine = true)
+                Button(
+                    enabled = !adminBusy && adminUserId.isNotBlank() && adminFeature.isNotBlank(),
+                    onClick = {
+                        adminBusy = true
+                        scope.launch {
+                            val failure = backend.store.adminGrantVerifiedPlus(adminUserId.trim(), adminFeature.trim(),
+                                adminExpiry.trim().takeIf { it.isNotBlank() })
+                            adminBusy = false
+                            adminMessage = failure ?: "تم منح الميزة."
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("منح الميزة") }
+                Text("سحب ميزة", style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+                OutlinedTextField(value = revokeId, onValueChange = { revokeId = it }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Entitlement UUID") }, singleLine = true)
+                OutlinedButton(
+                    enabled = !adminBusy && revokeId.isNotBlank(),
+                    onClick = {
+                        adminBusy = true
+                        scope.launch {
+                            val failure = backend.store.adminRevokeVerifiedPlus(revokeId.trim(), "Revoked by moderator")
+                            adminBusy = false
+                            adminMessage = failure ?: "تم سحب الميزة."
+                            revokeId = ""
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("سحب الميزة") }
+                adminMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall,
+                    color = if (it.startsWith("تم")) c.primary else c.error) }
+            }
             Text(
                 "التوثيق لا يمنح كل المميزات تلقائيًا؛ يتم تفعيل كل ميزة حسب صلاحيات الحساب من الخادم.",
                 style = MaterialTheme.typography.labelSmall,
