@@ -451,6 +451,23 @@ data class UiMyProfile(
     val moderationQueue: Int = 0,
 )
 
+/** One premium capability grant attached to the signed-in publisher. */
+data class UiPublisherEntitlement(
+    val featureKey: String,
+    val grantSource: String,
+    val startsAt: String,
+    val expiresAt: String? = null,
+    val revokedAt: String? = null,
+)
+
+/** Verified+ state for the signed-in account. */
+data class UiVerifiedPlusAccount(
+    val verified: Boolean,
+    val role: String? = null,
+    val requestStatus: String? = null,
+    val entitlements: List<UiPublisherEntitlement> = emptyList(),
+)
+
 // ---- moderation ----
 
 /**
