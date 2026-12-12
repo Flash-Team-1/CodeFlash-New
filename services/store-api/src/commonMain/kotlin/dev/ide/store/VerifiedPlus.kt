@@ -76,11 +76,9 @@ data class PublisherAnalytics(
 )
 
 /**
- * Contract for a future Verified+ transport.
- *
- * Default methods keep existing hosts and test doubles source-compatible until the
- * Supabase implementation and UI wiring are delivered. Mutations must be implemented
- * by trusted RPC/edge-function endpoints with RLS and entitlement checks.
+ * Verified+ transport port. The Supabase implementation uses the signed-in user's JWT and
+ * PostgREST RLS. Default methods keep hosts and test doubles source-compatible while UI wiring
+ * and the remaining server capabilities are delivered. Mutations must remain server-authorized.
  */
 interface VerifiedPlusService {
     fun available(): Boolean = false
