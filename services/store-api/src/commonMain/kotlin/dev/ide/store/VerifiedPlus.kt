@@ -64,6 +64,15 @@ data class VerifiedPlusAccount(
 ) {
 }
 
+/** A pending identity request shown only to authorized moderators. */
+data class VerificationReviewRequest(
+    val id: String,
+    val userId: String,
+    val requestedRole: VerifiedPlusRole,
+    val evidence: List<String>,
+    val createdAt: String,
+)
+
 /** Public-facing publisher analytics; values are aggregates, never viewer identities. */
 data class PublisherAnalytics(
     val profileViews: Long = 0,
@@ -94,4 +103,16 @@ interface VerifiedPlusService {
         evidence: List<String>,
     ): StoreResult<String> =
         StoreResult.Unavailable("Verification requests are not available in this build")
+
+    fun adminRequests(): StoreResult<List<VerificationReviewRequest>> =
+        StoreResult.Unavailable("Verification review is not available in this build")
+
+    fun adminReviewRequest(id: String, approved: Boolean, note: String? = null): StoreResult<Unit> =
+        StoreResult.Unavailable("Verification review is not available in this build")
+
+    fun adminGrantEntitlement(userId: String, featureKey: String, expiresAt: String? = null): StoreResult<String> =
+        StoreResult.Unavailable("Entitlement management is not available in this build")
+
+    fun adminRevokeEntitlement(id: String, note: String? = null): StoreResult<Unit> =
+        StoreResult.Unavailable("Entitlement management is not available in this build")
 }
