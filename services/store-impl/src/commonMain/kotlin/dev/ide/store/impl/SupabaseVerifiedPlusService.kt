@@ -2,6 +2,8 @@ package dev.ide.store.impl
 
 import dev.ide.platform.JsonReader
 import dev.ide.store.PublisherAnalytics
+import dev.ide.store.PublisherApiKey
+import dev.ide.store.CreatedPublisherApiKey
 import dev.ide.store.PublisherEntitlement
 import dev.ide.store.PublisherPremiumProfile
 import dev.ide.store.StoreResult
@@ -224,18 +226,108 @@ class SupabaseVerifiedPlusService(
         return unit(rpc("cf_admin_revoke_entitlement", body, token))
     }
 
+
+    override fun publisherApiKeys(): StoreResult<List<PublisherApiKey>> {
+        val token = session.bearer() ?: return StoreResult.Failed("Sign in to manage API keys", 401)
+        return when (val result = rpc("cf_list_publisher_api_keys", "{}", token)) {
+            is StoreResult.Ok -> {
+                val rows = JsonReader.arr(JsonReader.parseOrNull(result.value))
+                StoreResult.Ok(rows.mapNotNull { row ->
+                    val obj = JsonReader.obj(row)
+                    val id = JsonReader.str(row, "id") ?: return@mapNotNull null
+                    PublisherApiKey(
+                        id = id,
+                        name = JsonReader.str(row, "name") ?: "API key",
+                        scopes = JsonReader.arr(obj?.get("scopes")).mapNotNull { it as? String },
+                        lastUsedAt = JsonReader.str(row, "last_used_at"),
+                        expiresAt = JsonReader.str(row, "expires_at"),
+                        revokedAt = JsonReader.str(row, "revoked_at"),
+                        createdAt = JsonReader.str(row, "created_at"),
+                    )
+                })
+            }
+            is StoreResult.Unavailable -> StoreResult.Unavailable(result.reason)
+            is StoreResult.Failed -> StoreResult.Failed(result.message, result.status)
+        }
+    }
+
+    override fun createPublisherApiKey(
+        name: String, scopes: List<String>, expiresAt: String?,
+    ): StoreResult<CreatedPublisherApiKey> {
+        val token = session.bearer() ?: return StoreResult.Failed("Sign in to create an API key", 401)
+        if (name.isBlank() || name.length > 80) return StoreResult.Failed("API key name must be 1–80 characters")
+        if (scopes.isEmpty() || scopes.size > 8 || scopes.any { it !in ALLOWED_API_SCOPES }) {
+            return StoreResult.Failed("Choose 1–8 supported API scopes")
+        }
+        val scopeJson = scopes.distinct().joinToString(prefix = "[", postfix = "]") { SupabaseStoreSource.jsonStr(it) }
+        val body = "{\"p_name\":" + SupabaseStoreSource.jsonStr(name.trim()) +
+            ",\"p_scopes\":" + scopeJson +
+            ",\"p_expires_at\":" + (expiresAt?.let { SupabaseStoreSource.jsonStr(it) } ?: "null") + "}"
+        return when (val result = rpc("cf_create_publisher_api_key", body, token)) {
+            is StoreResult.Ok -> {
+                val row = JsonReader.arr(JsonReader.parseOrNull(result.value)).firstOrNull()
+                val id = JsonReader.str(row, "id")
+                val secret = JsonReader.str(row, "secret")
+                if (id.isNullOrBlank() || secret.isNullOrBlank()) {
+                    StoreResult.Failed("The API key was created but its one-time secret was not returned. Revoke it before retrying.")
+                } else {
+                    StoreResult.Ok(CreatedPublisherApiKey(
+                        id = id, secret = secret,
+                        name = JsonReader.str(row, "key_name") ?: name.trim(),
+                        scopes = scopes.distinct(), expiresAt = JsonReader.str(row, "expires_at"),
+                    ))
+                }
+            }
+            is StoreResult.Unavailable -> StoreResult.Unavailable(result.reason)
+            is StoreResult.Failed -> StoreResult.Failed(result.message, result.status)
+        }
+    }
+
+    override fun revokePublisherApiKey(id: String): StoreResult<Boolean> {
+        val token = session.bearer() ?: return StoreResult.Failed("Sign in to revoke an API key", 401)
+        val result = rpc("cf_revoke_publisher_api_key", "{\"p_key_id\":" + SupabaseStoreSource.jsonStr(id) + "}", token)
+        return when (result) {
+            is StoreResult.Ok -> StoreResult.Ok(JsonReader.parseOrNull(result.value) as? Boolean ?: result.value.trim() == "true")
+            is StoreResult.Unavailable -> StoreResult.Unavailable(result.reason)
+            is StoreResult.Failed -> StoreResult.Failed(result.message, result.status)
+        }
+    }
+
     private fun rpc(name: String, body: String, token: String): StoreResult<String> = request("POST", "/rest/v1/rpc/" + name, body, token)
     private fun unit(result: StoreResult<String>): StoreResult<Unit> = when (result) {
         is StoreResult.Ok -> StoreResult.Ok(Unit)
         is StoreResult.Unavailable -> StoreResult.Unavailable(result.reason)
         is StoreResult.Failed -> StoreResult.Failed(result.message, result.status)
     }
-    /**
-     * Analytics intentionally stays unavailable until a trustworthy event/aggregate source is
-     * installed. Returning fabricated zeroes would mislead publishers.
-     */
-    override fun publisherAnalytics(handle: String): StoreResult<PublisherAnalytics> =
-        StoreResult.Unavailable("Publisher analytics will be enabled after the analytics event pipeline is deployed")
+    /** Reads server aggregates; no viewer identities are returned to publishers. */
+    override fun publisherAnalytics(handle: String): StoreResult<PublisherAnalytics> {
+        val token = session.bearer() ?: return StoreResult.Failed("Sign in to view publisher analytics", 401)
+        return when (val result = rpc("cf_get_publisher_analytics", "{}", token)) {
+            is StoreResult.Ok -> {
+                var profile = 0L
+                var projects = 0L
+                var downloads = 0L
+                var uniqueDownloads = 0L
+                JsonReader.arr(JsonReader.parseOrNull(result.value)).forEach { row ->
+                    val type = JsonReader.str(row, "event_type")
+                    val obj = JsonReader.obj(row)
+                    val count = (obj?.get("event_count") as? Number)?.toLong() ?: 0L
+                    val unique = (obj?.get("unique_installers") as? Number)?.toLong() ?: 0L
+                    when (type) {
+                        "profile_view" -> profile = count
+                        "project_view" -> projects = count
+                        "download" -> { downloads = count; uniqueDownloads = unique }
+                    }
+                }
+                StoreResult.Ok(PublisherAnalytics(
+                    profileViews = profile, projectViews = projects,
+                    downloads = downloads, uniqueDownloads = uniqueDownloads,
+                ))
+            }
+            is StoreResult.Unavailable -> StoreResult.Unavailable(result.reason)
+            is StoreResult.Failed -> StoreResult.Failed(result.message, result.status)
+        }
+    }
 
     private fun authenticatedGet(path: String, token: String): StoreResult<String> =
         request("GET", path, null, token)
@@ -303,6 +395,7 @@ class SupabaseVerifiedPlusService(
         private const val MAX_EVIDENCE_ITEMS = 10
         private const val MAX_EVIDENCE_LENGTH = 2_000
         private val ALLOWED_THEMES = setOf("default", "midnight", "ocean", "sunset", "forest", "neon")
+        private val ALLOWED_API_SCOPES = setOf("projects:read", "projects:write", "releases:read", "releases:write", "analytics:read", "profile:read")
         private val ALLOWED_FEATURES = setOf(
             "premium_profile", "advanced_analytics", "featured_content", "profile_themes",
             "publisher_studio", "release_manager", "download_insights", "publisher_announcements",
