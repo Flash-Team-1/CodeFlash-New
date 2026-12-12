@@ -651,6 +651,50 @@ internal class StoreBackend(
             }
         }
 
+    override suspend fun adminVerifiedPlusRequests(): List<dev.ide.ui.backend.UiVerificationReviewRequest> =
+        withContext(storeIo) {
+            when (val result = verifiedPlusService.adminRequests()) {
+                is dev.ide.store.StoreResult.Ok -> result.value.map { request ->
+                    dev.ide.ui.backend.UiVerificationReviewRequest(
+                        id = request.id,
+                        userId = request.userId,
+                        requestedRole = request.requestedRole.wire,
+                        evidence = request.evidence,
+                        createdAt = request.createdAt,
+                    )
+                }
+                is dev.ide.store.StoreResult.Unavailable -> emptyList()
+                is dev.ide.store.StoreResult.Failed -> emptyList()
+            }
+        }
+
+    override suspend fun adminReviewVerifiedPlusRequest(id: String, approved: Boolean, note: String?): String? =
+        withContext(storeIo) {
+            when (val result = verifiedPlusService.adminReviewRequest(id, approved, note)) {
+                is dev.ide.store.StoreResult.Ok -> null
+                is dev.ide.store.StoreResult.Unavailable -> result.reason
+                is dev.ide.store.StoreResult.Failed -> result.message
+            }
+        }
+
+    override suspend fun adminGrantVerifiedPlus(userId: String, featureKey: String, expiresAt: String?): String? =
+        withContext(storeIo) {
+            when (val result = verifiedPlusService.adminGrantEntitlement(userId, featureKey, expiresAt)) {
+                is dev.ide.store.StoreResult.Ok -> null
+                is dev.ide.store.StoreResult.Unavailable -> result.reason
+                is dev.ide.store.StoreResult.Failed -> result.message
+            }
+        }
+
+    override suspend fun adminRevokeVerifiedPlus(id: String, note: String?): String? =
+        withContext(storeIo) {
+            when (val result = verifiedPlusService.adminRevokeEntitlement(id, note)) {
+                is dev.ide.store.StoreResult.Ok -> null
+                is dev.ide.store.StoreResult.Unavailable -> result.reason
+                is dev.ide.store.StoreResult.Failed -> result.message
+            }
+        }
+
     // ---- your own profile ----
 
     override suspend fun myProfile(): dev.ide.ui.backend.UiMyProfile? = withContext(storeIo) {
