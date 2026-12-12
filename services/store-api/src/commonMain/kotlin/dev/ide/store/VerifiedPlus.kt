@@ -55,6 +55,17 @@ data class PublisherEntitlement(
         get() = revokedAt != null
 }
 
+/** The signed-in publisher's premium profile configuration. */
+data class PublisherPremiumProfile(
+    val bannerUrl: String? = null,
+    val themeKey: String = "default",
+    val portfolioSlug: String? = null,
+    val portfolioVisible: Boolean = false,
+    val bio: String? = null,
+    val skills: List<String> = emptyList(),
+    val externalLinks: List<String> = emptyList(),
+)
+
 /** The signed-in user's verification state. */
 data class VerifiedPlusAccount(
     val verified: Boolean,
@@ -97,6 +108,12 @@ interface VerifiedPlusService {
 
     fun publisherAnalytics(handle: String): StoreResult<PublisherAnalytics> =
         StoreResult.Unavailable("Publisher analytics are not available in this build")
+
+    fun myPremiumProfile(): StoreResult<PublisherPremiumProfile> =
+        StoreResult.Unavailable("Premium profile is not available in this build")
+
+    fun savePremiumProfile(profile: PublisherPremiumProfile): StoreResult<Unit> =
+        StoreResult.Unavailable("Premium profile editing is not available in this build")
 
     fun requestVerification(
         role: VerifiedPlusRole,
