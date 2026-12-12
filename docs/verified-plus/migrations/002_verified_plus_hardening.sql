@@ -35,7 +35,7 @@ begin
     ) then
         alter table public.cf_verification_requests
             add constraint cf_verification_evidence_array_check
-            check (jsonb_typeof(evidence) = 'array' and jsonb_array_length(evidence) <= 10);
+            check (case when jsonb_typeof(evidence) = 'array' then jsonb_array_length(evidence) <= 10 else false end);
     end if;
 end;
 $$;
