@@ -100,6 +100,51 @@ data class PublisherAnalytics(
  * PostgREST RLS. Default methods keep hosts and test doubles source-compatible while UI wiring
  * and the remaining server capabilities are delivered. Mutations must remain server-authorized.
  */
+
+/** Metadata for a publisher API key. Stored hashes and secrets are never returned by list calls. */
+data class PublisherApiKey(
+    val id: String,
+    val name: String,
+    val scopes: List<String>,
+    val lastUsedAt: String? = null,
+    val expiresAt: String? = null,
+    val revokedAt: String? = null,
+    val createdAt: String? = null,
+)
+
+/** One-time API key creation response. Show [secret] once; never persist it in app preferences. */
+data class CreatedPublisherApiKey(
+    val id: String,
+    val secret: String,
+    val name: String,
+    val scopes: List<String>,
+    val expiresAt: String? = null,
+)
+
+/** A publisher's featured project/post pin. */
+data class PublisherFeaturedItem(val id: String, val itemType: String, val itemId: String, val position: Int)
+
+/** A publisher announcement. */
+data class PublisherAnnouncement(
+    val id: String, val title: String, val body: String,
+    val linkUrl: String? = null, val scheduledAt: String? = null,
+    val publishedAt: String? = null, val disabledAt: String? = null,
+)
+
+/** A Verified+ collection owned by a publisher. */
+data class VerifiedCollection(
+    val id: String, val title: String, val description: String, val visibility: String,
+)
+
+/** A team and the current user's role in it. */
+data class PublisherTeam(val id: String, val name: String, val slug: String, val role: String)
+
+/** A project ownership claim and its review status. */
+data class ProjectOwnershipClaim(
+    val id: String, val projectId: String, val status: String,
+    val createdAt: String, val reviewerNote: String? = null,
+)
+
 interface VerifiedPlusService {
     fun available(): Boolean = false
 
@@ -132,6 +177,31 @@ interface VerifiedPlusService {
 
     fun adminRevokeEntitlement(id: String, note: String? = null): StoreResult<Unit> =
         StoreResult.Unavailable("Entitlement management is not available in this build")
+
+
+    fun publisherApiKeys(): StoreResult<List<PublisherApiKey>> =
+        StoreResult.Unavailable("Publisher API keys are not available in this build")
+
+    fun createPublisherApiKey(name: String, scopes: List<String>, expiresAt: String? = null): StoreResult<CreatedPublisherApiKey> =
+        StoreResult.Unavailable("Publisher API keys are not available in this build")
+
+    fun revokePublisherApiKey(id: String): StoreResult<Boolean> =
+        StoreResult.Unavailable("Publisher API keys are not available in this build")
+
+    fun featuredItems(): StoreResult<List<PublisherFeaturedItem>> =
+        StoreResult.Unavailable("Featured content is not available in this build")
+
+    fun publisherAnnouncements(): StoreResult<List<PublisherAnnouncement>> =
+        StoreResult.Unavailable("Publisher announcements are not available in this build")
+
+    fun verifiedCollections(): StoreResult<List<VerifiedCollection>> =
+        StoreResult.Unavailable("Verified collections are not available in this build")
+
+    fun publisherTeams(): StoreResult<List<PublisherTeam>> =
+        StoreResult.Unavailable("Team management is not available in this build")
+
+    fun ownershipClaims(): StoreResult<List<ProjectOwnershipClaim>> =
+        StoreResult.Unavailable("Ownership claims are not available in this build")
 
     companion object {
         val Unsupported: VerifiedPlusService = object : VerifiedPlusService {}
