@@ -185,6 +185,23 @@ as $$
 $$;
 revoke all on function public.cf_has_publisher_entitlement(uuid, text) from public;
 grant execute on function public.cf_has_publisher_entitlement(uuid, text) to authenticated;
+create or replace function public.cf_is_team_member(p_team_id uuid, p_user_id uuid)
+returns boolean
+language sql stable security definer
+set search_path = public, pg_temp
+as $
+    select exists (select 1 from public.cf_publisher_team_members m where m.team_id = p_team_id and m.user_id = p_user_id);
+$;
+
+create or replace function public.cf_is_team_admin(p_team_id uuid, p_user_id uuid)
+returns boolean
+language sql stable security definer
+set search_path = public, pg_temp
+as $
+    select exists (select 1 from public.cf_publisher_team_members m where m.team_id = p_team_id and m.user_id = p_user_id and m.role in ('owner','admin'));
+$;
+
+
 
 -- RLS: users may see their own requests and entitlements, but cannot self-approve or self-grant.
 alter table public.cf_verification_requests enable row level security;
@@ -217,34 +234,28 @@ for update to authenticated using (user_id = auth.uid()) with check (user_id = a
 create policy cf_featured_read_own on public.cf_publisher_featured_items
 for select to authenticated using (user_id = auth.uid());
 create policy cf_featured_manage_own on public.cf_publisher_featured_items
-for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+for all to authenticated using (user_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'featured_content'))
+with check (user_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'featured_content'));
 create policy cf_announcements_read_published on public.cf_publisher_announcements
 for select to anon, authenticated using (published_at is not null and disabled_at is null or publisher_id = auth.uid());
 create policy cf_announcements_manage_own on public.cf_publisher_announcements
-for all to authenticated using (publisher_id = auth.uid()) with check (publisher_id = auth.uid());
+for all to authenticated using (publisher_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'publisher_announcements'))
+with check (publisher_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'publisher_announcements'));
 create policy cf_teams_read_member on public.cf_publisher_teams
 for select to authenticated using (
-    owner_id = auth.uid() or exists (
-        select 1 from public.cf_publisher_team_members m
-        where m.team_id = id and m.user_id = auth.uid()
-    )
+    owner_id = auth.uid() or public.cf_is_team_member(id, auth.uid())
 );
 create policy cf_teams_create_owner on public.cf_publisher_teams
-for insert to authenticated with check (owner_id = auth.uid());
+for insert to authenticated with check (owner_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'team_management'));
 create policy cf_team_members_read_member on public.cf_publisher_team_members
-for select to authenticated using (user_id = auth.uid() or exists (
-    select 1 from public.cf_publisher_team_members m
-    where m.team_id = team_id and m.user_id = auth.uid() and m.role in ('owner','admin')
-));
+for select to authenticated using (user_id = auth.uid() or public.cf_is_team_admin(team_id, auth.uid()));
 create policy cf_team_projects_read_member on public.cf_publisher_team_projects
-for select to authenticated using (exists (
-    select 1 from public.cf_publisher_team_members m
-    where m.team_id = team_id and m.user_id = auth.uid()
-));
+for select to authenticated using (public.cf_is_team_member(team_id, auth.uid()));
 create policy cf_github_connections_own on public.cf_github_connections
 for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 create policy cf_api_keys_own on public.cf_publisher_api_keys
-for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+for all to authenticated using (user_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'developer_api'))
+with check (user_id = auth.uid() and public.cf_has_publisher_entitlement(auth.uid(), 'developer_api'));
 create policy cf_ownership_claims_read_own on public.cf_project_ownership_claims
 for select to authenticated using (claimant_id = auth.uid());
 create policy cf_ownership_claims_submit_own on public.cf_project_ownership_claims
