@@ -3,6 +3,7 @@ package dev.ide.store.impl
 import dev.ide.platform.JsonReader
 import dev.ide.store.PublisherAnalytics
 import dev.ide.store.PublisherEntitlement
+import dev.ide.store.PublisherPremiumProfile
 import dev.ide.store.StoreResult
 import dev.ide.store.VerificationRequestStatus
 import dev.ide.store.VerifiedPlusAccount
@@ -126,6 +127,53 @@ class SupabaseVerifiedPlusService(
         }
     }
 
+    override fun myPremiumProfile(): StoreResult<PublisherPremiumProfile> {
+        val userId = session.current()?.userId ?: return StoreResult.Failed("Sign in to view your premium profile", 401)
+        val token = session.bearer() ?: return StoreResult.Failed("Your session has expired. Sign in again.", 401)
+        return when (val result = request("GET", "/rest/v1/cf_publisher_profiles?select=banner_url,theme_key,portfolio_slug,portfolio_visible,bio,skills,external_links&user_id=eq." + userId + "&limit=1", null, token)) {
+            is StoreResult.Ok -> {
+                val row = JsonReader.arr(JsonReader.parseOrNull(result.value)).firstOrNull()
+                if (row == null) StoreResult.Ok(PublisherPremiumProfile()) else {
+                    val obj = JsonReader.obj(row)
+                    StoreResult.Ok(PublisherPremiumProfile(
+                        bannerUrl = JsonReader.str(row, "banner_url"),
+                        themeKey = JsonReader.str(row, "theme_key") ?: "default",
+                        portfolioSlug = JsonReader.str(row, "portfolio_slug"),
+                        portfolioVisible = obj?.get("portfolio_visible") as? Boolean ?: false,
+                        bio = JsonReader.str(row, "bio"),
+                        skills = JsonReader.arr(obj?.get("skills")).mapNotNull { it as? String },
+                        externalLinks = JsonReader.arr(obj?.get("external_links")).mapNotNull { it as? String },
+                    ))
+                }
+            }
+            is StoreResult.Unavailable -> StoreResult.Unavailable(result.reason)
+            is StoreResult.Failed -> StoreResult.Failed(result.message, result.status)
+        }
+    }
+
+    override fun savePremiumProfile(profile: PublisherPremiumProfile): StoreResult<Unit> {
+        if (profile.themeKey !in ALLOWED_THEMES) return StoreResult.Failed("Choose a supported profile theme")
+        if ((profile.bio?.length ?: 0) > 500) return StoreResult.Failed("Premium profile bio must be at most 500 characters")
+        if (profile.skills.size > 20 || profile.skills.any { it.isBlank() || it.length > 40 }) return StoreResult.Failed("Add up to 20 skills, each at most 40 characters")
+        if (profile.externalLinks.size > 10 || profile.externalLinks.any { it.isBlank() || it.length > 500 }) return StoreResult.Failed("Add up to 10 external links, each at most 500 characters")
+        val userId = session.current()?.userId ?: return StoreResult.Failed("Sign in to edit your premium profile", 401)
+        val token = session.bearer() ?: return StoreResult.Failed("Your session has expired. Sign in again.", 401)
+        fun nullable(value: String?): String = value?.takeIf { it.isNotBlank() }?.let { SupabaseStoreSource.jsonStr(it) } ?: "null"
+        fun array(values: List<String>): String = values.joinToString(prefix = "[", postfix = "]") { SupabaseStoreSource.jsonStr(it.trim()) }
+        val body = buildString {
+            append("{\"user_id\":").append(SupabaseStoreSource.jsonStr(userId))
+            append(",\"banner_url\":").append(nullable(profile.bannerUrl))
+            append(",\"theme_key\":").append(SupabaseStoreSource.jsonStr(profile.themeKey))
+            append(",\"portfolio_slug\":").append(nullable(profile.portfolioSlug))
+            append(",\"portfolio_visible\":").append(profile.portfolioVisible)
+            append(",\"bio\":").append(nullable(profile.bio))
+            append(",\"skills\":").append(array(profile.skills))
+            append(",\"external_links\":").append(array(profile.externalLinks))
+            append("}")
+        }
+        return unit(request("POST", "/rest/v1/cf_publisher_profiles?on_conflict=user_id", body, token,
+            headers = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal")))
+    }
     override fun adminRequests(): StoreResult<List<VerificationReviewRequest>> {
         if (!available()) return StoreResult.Unavailable("Verified+ is not configured")
         val token = session.bearer() ?: return StoreResult.Failed("Sign in to review verification requests", 401)
@@ -254,6 +302,7 @@ class SupabaseVerifiedPlusService(
     companion object {
         private const val MAX_EVIDENCE_ITEMS = 10
         private const val MAX_EVIDENCE_LENGTH = 2_000
+        private val ALLOWED_THEMES = setOf("default", "midnight", "ocean", "sunset", "forest", "neon")
         private val ALLOWED_FEATURES = setOf(
             "premium_profile", "advanced_analytics", "featured_content", "profile_themes",
             "publisher_studio", "release_manager", "download_insights", "publisher_announcements",
