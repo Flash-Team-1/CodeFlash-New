@@ -115,4 +115,8 @@ interface VerifiedPlusService {
 
     fun adminRevokeEntitlement(id: String, note: String? = null): StoreResult<Unit> =
         StoreResult.Unavailable("Entitlement management is not available in this build")
+
+    companion object {
+        val Unsupported: VerifiedPlusService = object : VerifiedPlusService {}
+    }
 }
